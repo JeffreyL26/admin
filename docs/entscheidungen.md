@@ -1960,3 +1960,44 @@ Hinweis gibt: Die Zeitabschnitte bleiben deshalb fuer jede Person stehen,
 aber ohne Urlaubstage (`maskDisabilityEntitlement`). Fielen sie nur bei
 Zusatzurlaub weg, oder stuenden Urlaubstage neben einem Beitrag, der sichtbar
 nicht zu ihnen passt, waere gerade das das Kennzeichen.
+
+## AU-Nachweis: Regel, Ort und Arbeitswoche an der Meldung, Frist am Arbeitstag im Betrieb
+
+**Warum die Frist am Arbeitstag im Betrieb haengt:** Paragraf 5 Abs. 1
+EFZG verlangt die Bescheinigung "an dem darauffolgenden Arbeitstag"; die
+Kommentierung meint damit den Arbeitstag im Betrieb, nicht den
+persoenlichen. Freie Wochentage einer Teilzeitkraft schieben die Frist
+deshalb nicht (eine erste Fassung rechnete mit der persoenlichen Woche und
+gab einer Teilzeitkraft mit Mo bis Mi, krank ab Montag, den Montag danach
+statt des Donnerstags). Ein Samstag oder Sonntag ihrer Woche ist dagegen ein
+Arbeitstag des Betriebs (Einzelhandel, Gastronomie); ohne feste Tage der
+Samstag ab mehr als fuenf Tagen je Woche, der Sonntag ab mehr als sechs
+(`worksWeekendDay`). Die Woche der Person steht damit fuer die
+Oeffnungstage des Betriebs, die oHRganize nicht kennt.
+
+**Warum die Meldung festhaelt, statt aus der Akte zu rechnen:** Regel der
+Art (Migration 211), Land und Region (212) und Arbeitswoche (214) stehen an
+der Meldung, weil Frist und Stand sonst rueckwirkend umspraengen: Aus einer
+verspaeteten Bescheinigung wuerde eine rechtzeitige, aus einer kurzen
+Meldung ohne Pflicht eine ueberfaellige. Den Bestand vor 1.2.0 fuellen 213
+(Ort aus dem Standort) und 214 (Woche aus der Akte) mit dem Stand beim
+Update, denn der beim Anlegen ist nicht mehr bekannt; ohne Standort rechnet
+eine alte Meldung weiter mit dem heutigen Ort. Die Regel der Art folgt
+Meldungen, die heute noch laufen (`followSickNoteRule`, auch einer, die
+durch ein spaeteres Ende wieder laeuft): Eine Aenderung der Art ist eine
+Entscheidung der Firma fuer laufende Faelle.
+
+**Grenzen:** Ort und Arbeitswoche folgen auch einer LAUFENDEN Meldung
+nicht. Korrigiert die HR die Woche, waehrend die Person krank ist (Woche
+faelschlich als Mo bis Fr erfasst, krank ab Mittwoch 16.09.2026, am 17.09.
+auf Di bis Sa korrigiert), bleibt die Frist Montag 21.09. statt Samstag
+19.09. Das ist dieselbe Regel wie beim Zaehlen von Antraegen
+(`recountUpcomingRequests` zaehlt nur nicht begonnene neu), und ein
+Nachziehen muesste unterscheiden, ob die Frist schon verstrichen ist, sonst
+verschoebe eine Korrektur waehrend einer langen Krankheit eine vergangene
+Frist. Bewusst so belassen (Entscheidung vom 02.12.2026). Wer es aendert,
+zieht Ort und Woche zugleich nach, an der Stelle, die jede Aenderung von
+Woche oder Ort ohnehin ruft, und nur fuer Fristen, die noch kommen. Die
+Wochenendregel bei flexibler Woche ist eine Schaetzung: Arbeitet eine Person
+mit sechs Tagen ohne feste Tage sonntags statt samstags, gilt trotzdem der
+Samstag.
