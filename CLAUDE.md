@@ -331,7 +331,9 @@ packages/fonts  Schriftdateien der Clients (Creato Display: 14 WOFF2 + @font-fac
   `sick_notes_following_rule`; eine Meldung, die durch ein späteres Ende
   wieder läuft, übernimmt sie in `changeSickNoteEnd`, Audit
   `end_changed.rule`), sonst schriebe sie abgeschlossene Fälle um; ein
-  Standortwechsel oder eine neue Arbeitswoche verschiebt keine alte Frist. Eine Folgebescheinigung (`follow_up_of_id`) muss
+  Standortwechsel oder eine neue Arbeitswoche verschiebt keine alte Frist,
+  auch nicht die einer laufenden Meldung (bewusste Grenze in
+  docs/entscheidungen.md). Eine Folgebescheinigung (`follow_up_of_id`) muss
   zu derselben Person und derselben Art (Kind krank oder nicht) gehören und
   darf nicht storniert sein (400). Ohne Datei vermerkt die HR
   `sick_notes.certificate_status` (`vorliegend` für eine eAU, oder
