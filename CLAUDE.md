@@ -438,15 +438,22 @@ packages/fonts  Schriftdateien der Clients (Creato Display: 14 WOFF2 + @font-fac
   Kategorien speichern null). Erforderlich ist der Nachweis, wenn die
   AU-Kette mindestens so viele Kalendertage umfasst; die Frist ist dieser
   Tag der Kette, frühestens der Beginn der Bescheinigung, und fällt sie auf
-  einen freien Tag der Person (Arbeitswoche, Feiertag ihrer Region,
-  Betriebsruhe), der Arbeitstag danach (`sickNoteCertificateDue` in shared
-  mit `isOff`, gebaut in `withSickNoteCertificate`). **Die Regel trägt die
+  einen Tag, an dem im Betrieb nicht gearbeitet wird (Wochenende, Feiertag
+  der Region, Betriebsruhe), der Arbeitstag danach (`sickNoteCertificateDue`
+  in shared mit `isOff`, gebaut in `withSickNoteCertificate`). Gemeint ist
+  der Arbeitstag im Betrieb, nicht der persönliche: Die Arbeitswoche der
+  Person verschiebt die Frist bewusst nicht. **Regel und Ort trägt die
   Meldung** (`sick_notes.rule_requires_proof`/`rule_proof_from_day`,
   Migration `211_sick_note_rule_snapshot`, beim Anlegen aus der Art
-  übernommen, gelesen über `SICK_NOTE_RULE_SQL`): Eine spätere Änderung der
-  Art gilt nur für Meldungen, die heute noch laufen (`followSickNoteRule`
-  im PUT der Art, Audit `sick_notes_following_rule`), sonst schriebe sie
-  abgeschlossene Fälle um. Eine Folgebescheinigung (`follow_up_of_id`) muss
+  übernommen, gelesen über `SICK_NOTE_RULE_SQL`; Land und Region der Person
+  in `place_country`/`place_region`, Migration
+  `212_sick_note_place_snapshot`, `sickNotePlaceOf`, ohne sie der heutige
+  Ort): Eine spätere Änderung der Art gilt nur für Meldungen, die heute noch
+  laufen (`followSickNoteRule` im PUT der Art, Audit
+  `sick_notes_following_rule`; eine Meldung, die durch ein späteres Ende
+  wieder läuft, übernimmt sie in `changeSickNoteEnd`, Audit
+  `end_changed.rule`), sonst schriebe sie abgeschlossene Fälle um; ein
+  Standortwechsel verschiebt keine alte Frist. Eine Folgebescheinigung (`follow_up_of_id`) muss
   zu derselben Person und derselben Art (Kind krank oder nicht) gehören und
   darf nicht storniert sein (400). Ohne Datei vermerkt die HR
   `sick_notes.certificate_status` (`vorliegend` für eine eAU, oder
@@ -569,7 +576,8 @@ packages/fonts  Schriftdateien der Clients (Creato Display: 14 WOFF2 + @font-fac
   nur ein Fehleintrag. Das Widget „Fristen der Personalakte“ nennt
   Qualifikationen 90 Tage vor Ablauf (`QUALIFICATION_WARN_DAYS`; erneuert
   heißt ein später erworbener Eintrag mit genau demselben Namen, der länger
-  gilt, und löst den alten dort ab) und
+  gilt, und löst den alten dort ab; fehlt einem der beiden das
+  Erwerbsdatum, zählt jeder länger gültige) und
   Arbeitsmittel, die 30 Tage vor dem Austritt
   (`EQUIPMENT_RETURN_NOTICE_DAYS`) noch bei der Person sind. Das Portal
   bekommt beides nur lesend über `GET /api/me/profile`, ohne Notizen und

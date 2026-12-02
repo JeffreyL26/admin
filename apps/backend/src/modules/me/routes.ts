@@ -26,6 +26,7 @@ import {
   type AbsenceTypeRow,
   type SickNoteCertificateRow,
   SICK_NOTE_RULE_SQL,
+  sickNotePlaceOf,
   withSickNoteCertificate,
 } from '../absences/service.js';
 import { assertReasonableSpan, requireEmployee } from './lib.js';
@@ -69,7 +70,7 @@ const MY_REQUEST_SELECT = `
 // withSickNoteCertificate Frist und Stand des Nachweises (wie die HR-Liste).
 const MY_SICK_SELECT = `
   SELECT s.id, s.absence_request_id, s.certificate_file_id, s.certificate_status, s.certificate_due_date,
-         s.received_date, s.follow_up_of_id, s.child_sick, s.created_at,
+         s.received_date, s.follow_up_of_id, s.child_sick, s.created_at, s.place_country, s.place_region,
          r.employee_id, r.date_from, r.date_to, r.days_counted, r.status AS request_status, r.closure_covered,
          ${SICK_NOTE_RULE_SQL}
   FROM sick_notes s
@@ -314,11 +315,12 @@ export const meModule: FastifyPluginAsync = async (app) => {
       const result = db()
         .prepare(
           `INSERT INTO sick_notes
-           (absence_request_id, certificate_due_date, child_sick, follow_up_of_id, rule_requires_proof, rule_proof_from_day)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+           (absence_request_id, certificate_due_date, child_sick, follow_up_of_id, rule_requires_proof, rule_proof_from_day,
+            place_country, place_region)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         // Erstwert (3. Kalendertag); die wirksame Frist rechnet die API aus
-        // der Regel der Art beim Anlegen (withSickNoteCertificate).
+        // der Regel der Art und dem Ort beim Anlegen (withSickNoteCertificate).
         .run(
           requestId,
           addDaysIso(body.date_from, 2),
@@ -326,6 +328,7 @@ export const meModule: FastifyPluginAsync = async (app) => {
           previousId,
           type.requires_proof,
           type.proof_from_day ?? null,
+          ...sickNotePlaceOf(emp.id),
         );
       const id = Number(result.lastInsertRowid);
       // Audit in derselben Transaktion wie Antrag und Krankmeldung.

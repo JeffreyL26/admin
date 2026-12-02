@@ -255,11 +255,12 @@ export const SICK_NOTE_CERTIFICATE_STATE_LABELS: Record<SickNoteCertificateState
  * `proof_from_day` reicht. Fällig am ersten Tag, ab dem er verlangt ist,
  * frühestens am ersten Tag der Meldung selbst (eine Folgebescheinigung
  * braucht ihren Nachweis ab ihrem Beginn). Fällt dieser Tag auf einen Tag,
- * an dem die Person nicht arbeitet (`isOff`: Wochenende oder freier Tag
- * ihrer Arbeitswoche, Feiertag, Betriebsruhe), rückt die Frist auf den
- * nächsten Arbeitstag (§ 5 Abs. 1 EFZG: „an dem darauffolgenden
- * Arbeitstag“). Eine einzige Regel für HR-Liste, fehlende Nachweise,
- * Dashboard und Portal.
+ * an dem im Betrieb nicht gearbeitet wird (`isOff`: Wochenende, Feiertag,
+ * Betriebsruhe), rückt die Frist auf den nächsten Arbeitstag (§ 5 Abs. 1
+ * EFZG: „an dem darauffolgenden Arbeitstag“, gemeint ist der Arbeitstag im
+ * Betrieb, nicht der persönliche; freie Tage einer Teilzeitkraft schieben
+ * die Frist deshalb nicht). Eine einzige Regel für HR-Liste, fehlende
+ * Nachweise, Dashboard und Portal.
  */
 export function sickNoteCertificateDue(
   note: { date_from: string },

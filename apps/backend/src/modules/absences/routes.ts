@@ -50,6 +50,7 @@ import {
   schedulePreview,
   sickChainNotesFor,
   SICK_NOTE_RULE_SQL,
+  sickNotePlaceOf,
   REGION_JOIN_SQL,
   REGION_SELECT_SQL,
   type AbsenceTypeRow as TypeRow,
@@ -1100,8 +1101,8 @@ export const absencesModule: FastifyPluginAsync = async (app) => {
         .prepare(
           `INSERT INTO sick_notes
            (absence_request_id, certificate_file_id, certificate_status, certificate_due_date, received_date,
-            follow_up_of_id, child_sick, rule_requires_proof, rule_proof_from_day)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            follow_up_of_id, child_sick, rule_requires_proof, rule_proof_from_day, place_country, place_region)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           requestId,
@@ -1113,9 +1114,10 @@ export const absencesModule: FastifyPluginAsync = async (app) => {
           body.received_date ?? null,
           followUpOfId ?? null,
           body.child_sick ? 1 : 0,
-          // Regel der Art beim Anlegen (SICK_NOTE_RULE_SQL).
+          // Regel der Art und Ort der Person beim Anlegen (SICK_NOTE_RULE_SQL, Migration 212).
           type.requires_proof,
           type.proof_from_day ?? null,
+          ...sickNotePlaceOf(body.employee_id),
         );
       const id = Number(result.lastInsertRowid);
       // Audit in derselben Transaktion wie Antrag und Krankmeldung.

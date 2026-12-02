@@ -239,10 +239,11 @@ function QualificationModal({
   const fileIdBeforePick = useRef<number | null>(null);
   const open = editing !== null;
   const existing = editing !== null && editing !== 'new' ? editing : null;
-  // Solange ein Upload läuft, bleibt der Dialog offen: Sein Ergebnis landete
-  // sonst im nächsten geöffneten Formular (andere Qualifikation).
+  // Solange hochgeladen oder gespeichert wird, bleibt der Dialog offen: Das
+  // Ergebnis landete sonst im nächsten geöffneten Formular (andere
+  // Qualifikation), und dessen Eingaben gingen mit dem Erfolg verloren.
   const close = () => {
-    if (!uploading) onClose();
+    if (!uploading && !save.isPending) onClose();
   };
   // Schon vergebene Arten als Vorschlag, damit dieselbe Qualifikation überall
   // gleich heißt (Filter der Personalliste).
@@ -304,7 +305,7 @@ function QualificationModal({
       onClose={close}
       footer={
         <>
-          <button className="hm-btn hm-btn--secondary" onClick={close} disabled={uploading}>
+          <button className="hm-btn hm-btn--secondary" onClick={close} disabled={uploading || save.isPending}>
             Abbrechen
           </button>
           <button

@@ -1636,6 +1636,11 @@ export interface SickNoteEndChange {
   overlapped_requests?: { id: number; type: string; date_from: string; date_to: string }[];
   /** Spätere Krankmeldung, die jetzt nahtlos anschließt und Folgebescheinigung wurde. */
   linked_follow_up_id?: number;
+  /** Regel der Art, die die wieder laufende Meldung übernommen hat (followSickNoteRule). */
+  rule?: {
+    from: { requires_proof: number | null; proof_from_day: number | null };
+    to: { requires_proof: number; proof_from_day: number | null };
+  };
 }
 
 /**
@@ -1660,7 +1665,9 @@ export function changeSickNoteEnd(sickNoteId: number, dateTo: string): SickNoteE
     .prepare(
       `SELECT r.id AS request_id, r.employee_id, r.date_from, r.date_to, r.status,
               r.half_day_start, r.half_day_end, r.days_counted, s.child_sick,
-              t.id AS type_id, t.name AS type_name, t.max_days_per_year
+              s.rule_requires_proof, s.rule_proof_from_day,
+              t.id AS type_id, t.name AS type_name, t.max_days_per_year,
+              t.requires_proof AS type_requires_proof, t.proof_from_day AS type_proof_from_day
        FROM sick_notes s
        JOIN absence_requests r ON r.id = s.absence_request_id
        JOIN absence_types t ON t.id = r.type_id
@@ -1677,9 +1684,13 @@ export function changeSickNoteEnd(sickNoteId: number, dateTo: string): SickNoteE
         half_day_end: number;
         days_counted: number;
         child_sick: number;
+        rule_requires_proof: number | null;
+        rule_proof_from_day: number | null;
         type_id: number;
         type_name: string;
         max_days_per_year: number | null;
+        type_requires_proof: number;
+        type_proof_from_day: number | null;
       }
     | undefined;
   if (!note) throw notFound('Krankmeldung nicht gefunden');
@@ -1736,6 +1747,22 @@ export function changeSickNoteEnd(sickNoteId: number, dateTo: string): SickNoteE
     .get([note.employee_id, note.child_sick, sickNoteId, addDaysIso(dateTo, 1)]) as { id: number } | undefined;
   if (next) db.prepare('UPDATE sick_notes SET follow_up_of_id = ? WHERE id = ?').run(sickNoteId, next.id);
 
+  // Läuft die Meldung mit dem neuen Ende heute oder später noch, gilt die
+  // heutige Regel ihrer Art wie für jede laufende (followSickNoteRule);
+  // sonst trüge eine wieder laufende Meldung eine überholte Regel.
+  const ruleBefore = { requires_proof: note.rule_requires_proof, proof_from_day: note.rule_proof_from_day };
+  const ruleNow = { requires_proof: note.type_requires_proof, proof_from_day: note.type_proof_from_day };
+  const ruleFollowed =
+    dateTo >= todayIso() &&
+    (ruleBefore.requires_proof !== ruleNow.requires_proof || ruleBefore.proof_from_day !== ruleNow.proof_from_day);
+  if (ruleFollowed) {
+    db.prepare('UPDATE sick_notes SET rule_requires_proof = ?, rule_proof_from_day = ? WHERE id = ?').run(
+      ruleNow.requires_proof,
+      ruleNow.proof_from_day,
+      sickNoteId,
+    );
+  }
+
   // Neu für die HR sind nur Überlappungen, die erst nach dem bisherigen Ende
   // beginnen; was schon vorher überlappte, stand im Protokoll der Erfassung.
   const added = overlapping.filter((o) => o.date_from > note.date_to);
@@ -1754,6 +1781,7 @@ export function changeSickNoteEnd(sickNoteId: number, dateTo: string): SickNoteE
         }
       : {}),
     ...(next ? { linked_follow_up_id: next.id } : {}),
+    ...(ruleFollowed ? { rule: { from: ruleBefore, to: ruleNow } } : {}),
   };
 }
 
@@ -1829,6 +1857,15 @@ export interface SickNoteCertificateRow {
   received_date: string | null;
   requires_proof: number;
   proof_from_day: number | null;
+  /** Ort beim Anlegen (Migration 212); ohne ihn der heutige Ort der Person. */
+  place_country?: string | null;
+  place_region?: string | null;
+}
+
+/** Land und Region, die eine neue Krankmeldung als ihren Ort festhält (Migration 212). */
+export function sickNotePlaceOf(employeeId: number): [string, string] {
+  const place = regionForEmployee(employeeId);
+  return [place.country, place.region];
 }
 
 /**
@@ -1836,11 +1873,13 @@ export interface SickNoteCertificateRow {
  * Frist in `certificate_due_date` statt des gespeicherten Erstwerts, dazu
  * `certificate_required` und `certificate_state`. Die AU-Ketten kommen aus
  * `chains` oder werden für die Personen der Zeilen geladen
- * (sickChainNotesFor, alle nicht stornierten Meldungen), Ort und
- * Arbeitswoche aus `places` oder ebenso (placesOf). Fällt die Frist auf einen
- * Tag, an dem die Person nicht arbeitet (Arbeitswoche, Feiertag ihrer Region,
- * Betriebsruhe), rückt sie auf den nächsten Arbeitstag, wie beim Rückkehrtag
- * in GET /api/absences/today. Eine Stelle für HR-Liste, fehlende Nachweise
+ * (sickChainNotesFor, alle nicht stornierten Meldungen). Fällt die Frist
+ * auf einen Tag, an dem im Betrieb nicht gearbeitet wird (Wochenende,
+ * Feiertag der Region, Betriebsruhe), rückt sie auf den nächsten Arbeitstag
+ * (§ 5 Abs. 1 EFZG: Arbeitstag im Betrieb, nicht der persönliche; die
+ * Arbeitswoche der Person zählt deshalb nicht). Die Region ist die der
+ * Meldung beim Anlegen (Migration 212), ohne sie der heutige Ort der Person
+ * aus `places` oder placesOf. Eine Stelle für HR-Liste, fehlende Nachweise
  * und Portal.
  */
 export function withSickNoteCertificate<T extends SickNoteCertificateRow>(
@@ -1851,7 +1890,8 @@ export function withSickNoteCertificate<T extends SickNoteCertificateRow>(
   if (rows.length === 0) return [];
   const employeeIds = [...new Set(rows.map((r) => r.employee_id))];
   const spans = chains ?? sickChainSpans(sickChainNotesFor(employeeIds));
-  const where = places ?? placesOf(employeeIds);
+  // Den heutigen Ort braucht nur eine Meldung ohne festgehaltenen (vor Migration 212).
+  const where = places ?? placesOf([...new Set(rows.filter((r) => !r.place_country).map((r) => r.employee_id))]);
   // Betriebsruhe für jede mögliche Frist: vom frühesten Beginn bis zum Tag 30
   // der spätesten Kette (proof_from_day höchstens 30), dazu Vorlauf für das
   // Verschieben über freie Tage.
@@ -1867,10 +1907,11 @@ export function withSickNoteCertificate<T extends SickNoteCertificateRow>(
   const closures = closureDates(from, addDaysIso(to, 60));
   const today = todayIso();
   return rows.map((row) => {
-    const place = where.get(row.employee_id) ?? regionForEmployee(row.employee_id);
-    const schedule = place.schedule ?? DEFAULT_WORK_SCHEDULE;
-    const isOff = (d: string) =>
-      !isScheduledDay(schedule, d) || closures.has(d) || Boolean(isHoliday(d, place.country, place.region));
+    const place =
+      row.place_country
+        ? { country: row.place_country as CountryCode, region: row.place_region ?? '' }
+        : (where.get(row.employee_id) ?? regionForEmployee(row.employee_id));
+    const isOff = (d: string) => isWeekend(d) || closures.has(d) || Boolean(isHoliday(d, place.country, place.region));
     return { ...row, ...sickNoteCertificate(row, spans.get(row.id), today, isOff) };
   });
 }

@@ -444,6 +444,19 @@ function CreateSickNoteDialog({ open, onClose }: { open: boolean; onClose: () =>
     setReceivedDate('');
   };
 
+  // Die Folgebescheinigung geht nur mit, wenn die HR sie gewählt hat (auch
+  // „keine“). Sonst entscheidet das Backend nach derselben Regel wie die
+  // Vorauswahl (seamlessPredecessorSickNoteId), auch wenn die Meldungen der
+  // Person hier noch nicht geladen sind. Eine Wahl, die nach dem Umschalten
+  // von „Kind krank“ nicht mehr passt, zählt nicht.
+  const followUpField = !followUpTouched
+    ? {}
+    : followUpOf === null
+      ? { follow_up_of_id: null }
+      : previousNote
+        ? { follow_up_of_id: previousNote.id }
+        : {};
+
   const create = useMutation({
     mutationFn: async () => {
       let certificateFileId: number | null = null;
@@ -458,8 +471,7 @@ function CreateSickNoteDialog({ open, onClose }: { open: boolean; onClose: () =>
         child_sick: childSick,
         certificate_file_id: certificateFileId,
         received_date: certificateFileId ? receivedDate || todayIsoLocal() : null,
-        // Eine Wahl, die nach dem Umschalten von „Kind krank“ nicht mehr passt, zählt nicht.
-        follow_up_of_id: previousNote?.id ?? null,
+        ...followUpField,
       });
     },
     onSuccess: () => {
@@ -472,15 +484,21 @@ function CreateSickNoteDialog({ open, onClose }: { open: boolean; onClose: () =>
   });
 
   const valid = !!employeeId && !!dateFrom && !!dateTo && dateFrom <= dateTo;
+  // Solange hochgeladen und gespeichert wird, bleibt der Dialog offen: Sonst
+  // entstünde die Meldung trotz Abbrechen, und ihr Erfolg leerte und schlösse
+  // einen inzwischen neu geöffneten Dialog.
+  const close = () => {
+    if (!create.isPending) onClose();
+  };
 
   return (
     <Modal
       title="Krankmeldung erfassen"
       open={open}
-      onClose={onClose}
+      onClose={close}
       footer={
         <>
-          <button className="hm-btn hm-btn--secondary" onClick={onClose}>
+          <button className="hm-btn hm-btn--secondary" onClick={close} disabled={create.isPending}>
             Abbrechen
           </button>
           <button className="hm-btn hm-btn--primary" disabled={!valid || create.isPending} onClick={() => create.mutate()}>

@@ -210,7 +210,7 @@ paths:
         "200": { description: "{ absences: [...] }" }
   /api/absences/sick-notes/missing:
     get:
-      summary: "Fehlende AU-Bescheinigungen: Nachweis noetig nach der Regel der Art, Frist ueberschritten, weder Datei noch Vermerk"
+      summary: "Fehlende AU-Bescheinigungen: Nachweis noetig nach der Regel der Meldung (beim Anlegen aus der Art uebernommen), Frist ueberschritten, weder Datei noch Vermerk"
       responses:
         "200": { description: "Ueberfaellige Krankmeldungen, nach Frist sortiert" }
   /api/absences/sick-notes/{id}:

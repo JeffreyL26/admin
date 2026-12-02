@@ -2345,9 +2345,67 @@ check('Kalender-Teamfilter', calFiltered.json().employees.length === 2);
       runningNote?.certificate_required === false && runningNote.proof_from_day === 4,
     { endedNote, runningNote },
   );
+  // Wird eine beendete Meldung durch ein spaeteres Ende wieder laufend, gilt
+  // die heutige Regel der Art wie fuer jede laufende.
+  const otto = Number(insertEmp.run('Otto', 'Verlaengert', '2025-01-01', 30, 1, 1, null).lastInsertRowid);
+  const ended = await post('/api/absences/sick-notes', {
+    employee_id: otto, date_from: addDaysAu(todayAu(), -10), date_to: addDaysAu(todayAu(), -9),
+  });
+  await app.inject({
+    method: 'PUT', url: `/api/absences/types/${sickType.id}`, headers: auth, payload: typeBody({ proof_from_day: 1 }),
+  });
+  const keptRule = (await get('/api/absences/sick-notes')).json().sick_notes.find(
+    (n: { id: number }) => n.id === ended.json().sick_note?.id,
+  ) as { proof_from_day: number } | undefined;
+  const extended = await patchSick(ended.json().sick_note?.id, { date_to: addDaysAu(todayAu(), 1) });
+  const extendAudit = JSON.parse(
+    (
+      db
+        .prepare("SELECT details FROM audit_log WHERE entity = 'sick_note' AND entity_id = ? ORDER BY id DESC LIMIT 1")
+        .get(ended.json().sick_note?.id) as { details: string }
+    ).details,
+  );
+  check(
+    'AU-Regel: verlaengerte Meldung laeuft wieder und folgt der Art, Audit nennt die Regel',
+    keptRule?.proof_from_day === 4 &&
+      extended.statusCode === 200 &&
+      extended.json().sick_note?.proof_from_day === 1 &&
+      extendAudit.end_changed?.rule?.to?.proof_from_day === 1,
+    { keptRule, extended: extended.json(), extendAudit },
+  );
   await app.inject({
     method: 'PUT', url: `/api/absences/types/${sickType.id}`, headers: auth, payload: typeBody({ proof_from_day: 4 }),
   });
+  // Frist am Arbeitstag im Betrieb (Paragraf 5 EFZG), nicht am persoenlichen:
+  // Eine Teilzeitkraft mit Mo bis Mi, krank ab Montag, hat den Nachweis am
+  // Donnerstag (4. Tag) vorzulegen, nicht am Montag danach.
+  const pia = Number(insertEmp.run('Pia', 'Teilzeit', '2025-01-01', 18, 1, 1, null).lastInsertRowid);
+  db.prepare("UPDATE employees SET work_weekdays = '1,2,3', work_days_per_week = 3 WHERE id = ?").run(pia);
+  const partTime = await post('/api/absences/sick-notes', { employee_id: pia, date_from: '2026-09-14', date_to: '2026-09-18' });
+  check(
+    'AU-Regel: Frist an einem freien Tag der Teilzeitkraft bleibt (Arbeitstag im Betrieb)',
+    partTime.statusCode === 201 &&
+      partTime.json().sick_note?.certificate_required === true &&
+      partTime.json().sick_note?.certificate_due_date === '2026-09-17',
+    partTime.json(),
+  );
+  // Ort der Meldung beim Anlegen: Ein spaeterer Standortwechsel verschiebt die
+  // Frist alter Meldungen nicht (4. Juni 2026 ist Fronleichnam in BY, nicht in HH).
+  const corpus = await post('/api/absences/sick-notes', { employee_id: emp, date_from: '2026-06-01', date_to: '2026-06-05' });
+  const hamburg = Number(db.prepare("INSERT INTO locations (name, bundesland) VALUES ('Hamburg', 'HH')").run().lastInsertRowid);
+  db.prepare('UPDATE employees SET location_id = ? WHERE id = ?').run(hamburg, emp);
+  const afterMove = (await get('/api/absences/sick-notes')).json().sick_notes.find(
+    (n: { id: number }) => n.id === corpus.json().sick_note?.id,
+  ) as { certificate_due_date: string; place_region: string } | undefined;
+  const hamburgNote = await post('/api/absences/sick-notes', { employee_id: emp, date_from: '2027-05-24', date_to: '2027-05-28' });
+  check(
+    'AU-Regel: Region der Meldung beim Anlegen, Standortwechsel aendert alte Fristen nicht',
+    corpus.json().sick_note?.certificate_due_date === '2026-06-05' &&
+      afterMove?.certificate_due_date === '2026-06-05' &&
+      afterMove.place_region === 'BY' &&
+      hamburgNote.json().sick_note?.place_region === 'HH',
+    { corpus: corpus.json(), afterMove, hamburgNote: hamburgNote.json() },
+  );
   const other = await post('/api/absences/types', {
     name: 'Kur', category: 'sonder', paid: true, affects_balance: false, requires_proof: true,
     requires_approval: true, color: '#336699', proof_from_day: 3,

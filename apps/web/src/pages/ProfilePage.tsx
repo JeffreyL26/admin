@@ -28,9 +28,10 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
       className="row row--between"
       style={{ padding: '11px 0', borderBottom: '1px solid var(--gray-100)', gap: 24 }}
     >
-      {/* Schrumpft und bricht um: Qualifikationen tragen freien Text als Beschriftung. */}
+      {/* Höchstens 45 % breit und dort umbrochen: Qualifikationen tragen freien
+          Text als Beschriftung, kurze Beschriftungen bleiben ganz. */}
       <span
-        style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', flex: '0 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}
+        style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', flex: '0 0 auto', maxWidth: '45%', overflowWrap: 'anywhere' }}
       >
         {label}
       </span>
