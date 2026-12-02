@@ -2457,6 +2457,25 @@ check('Kalender-Teamfilter', calFiltered.json().employees.length === 2);
       udoPlace.place_country === null && udoPlace.place_region === null,
     { corpusPlace, udoPlace },
   );
+  // Bestand vor Migration 214: die Woche aus der Personalakte beim Update
+  // (Sam inzwischen Mo bis Fr), schon festgehaltene Wochen bleiben.
+  const weekBackfill = absencesMigrations.find((m) => m.name === '214_sick_note_work_week')?.sql ?? '';
+  db.prepare('UPDATE sick_notes SET work_weekdays = NULL, work_days_per_week = NULL WHERE id = ?').run(
+    saturday.json().sick_note?.id,
+  );
+  db.exec(weekBackfill.slice(weekBackfill.indexOf('UPDATE sick_notes')));
+  const weekOf = (id: number) =>
+    db.prepare('SELECT work_weekdays, work_days_per_week FROM sick_notes WHERE id = ?').get(id) as
+      | { work_weekdays: string | null; work_days_per_week: number | null }
+      | undefined;
+  const samWeek = weekOf(saturday.json().sick_note?.id);
+  const flexWeek = weekOf(flexNote.json().sick_note?.id);
+  check(
+    'AU-Regel: Migration 214 haelt die Woche des Bestands aus der Personalakte fest, festgehaltene bleiben',
+    samWeek?.work_weekdays === '1,2,3,4,5' && samWeek.work_days_per_week === 5 &&
+      flexWeek?.work_weekdays === null && flexWeek.work_days_per_week === 6,
+    { samWeek, flexWeek },
+  );
   const other = await post('/api/absences/types', {
     name: 'Kur', category: 'sonder', paid: true, affects_balance: false, requires_proof: true,
     requires_approval: true, color: '#336699', proof_from_day: 3,

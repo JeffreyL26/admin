@@ -5,7 +5,7 @@
  * (`home_office_exceptions`: 'buero' an einem Home-Office-Tag,
  * 'homeoffice' an einem Bürotag). Der Kalender zeigt das als Markierung,
  * Abwesenheiten liegen darüber. DOM-frei, Test
- * apps/backend/src/test/workScheduleTest.ts (Abschnitt Home Office).
+ * apps/backend/src/test/leaveEntitlementTest.ts (Abschnitt Home Office).
  */
 import { isoWeekday, parseWeekdays } from './workSchedule.js';
 

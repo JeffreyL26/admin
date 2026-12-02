@@ -1,9 +1,10 @@
 /**
  * Arbeitswoche einer Person: feste Wochentage (Mo, Di, Do) oder eine Zahl
  * Tage pro Woche ohne feste Tage ("flexibel"). Davon hängen der gesetzliche
- * Mindesturlaub (leaveEntitlement.ts) und die Zählung von Anträgen ab
- * (countAbsenceDays im Backend). DOM-frei, Test
- * apps/backend/src/test/workScheduleTest.ts.
+ * Mindesturlaub (leaveEntitlement.ts), die Zählung von Anträgen
+ * (countAbsenceDays im Backend) und die AU-Frist (worksWeekendDay) ab.
+ * DOM-frei, Test apps/backend/src/test/leaveEntitlementTest.ts (Abschnitt
+ * Arbeitswoche).
  *
  * Gespeichert in `employees.work_weekdays` (Text "1,2,4", Mo = 1 bis So = 7;
  * NULL = keine festen Tage) und `employees.work_days_per_week` (Zahl, bei
