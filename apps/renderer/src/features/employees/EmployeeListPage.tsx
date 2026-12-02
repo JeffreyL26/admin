@@ -30,6 +30,7 @@ import {
   useDepartments,
   useEmployeeList,
   useJobTitles,
+  useQualificationNames,
   useLocations,
   useTeams,
   type EmployeeFilters,
@@ -117,6 +118,9 @@ function loadFilters(): EmployeeFilters {
     department_id: ids(raw.department_id),
     team_id: ids(raw.team_id),
     location_id: ids(raw.location_id),
+    qualification: Array.isArray(raw.qualification)
+      ? raw.qualification.filter((x): x is string => typeof x === 'string')
+      : [],
     sort: typeof raw.sort === 'string' && raw.sort in EMPLOYEE_SORT_LABELS ? raw.sort : EMPTY_FILTERS.sort,
     dir: raw.dir === 'desc' ? 'desc' : 'asc',
   };
@@ -191,6 +195,9 @@ function cellContent(
       return nationalitiesLabel(e.nationality, e.further_nationalities) ?? '—';
     case 'highest_degree':
       return e.highest_degree ? HIGHEST_DEGREE_LABELS[e.highest_degree] : '—';
+    case 'qualifications':
+      // Der Server trennt schon mit Komma und Leerzeichen (BASE_SELECT).
+      return e.qualifications || '—';
     default:
       return null;
   }
@@ -294,6 +301,9 @@ export function EmployeeListPage() {
   const { data: teams } = useTeams();
   const { data: locations } = useLocations();
   const { data: jobTitles } = useJobTitles();
+  const { data: allQualificationNames } = useQualificationNames();
+  // Im Filter nur Arten, die heute für jemanden gelten (count zählt wie der Filter).
+  const qualificationNames = allQualificationNames?.filter((q) => q.count > 0);
 
   useEffect(() => {
     try {
@@ -309,14 +319,19 @@ export function EmployeeListPage() {
   }, [filters]);
 
   // Gespeicherte Auswahl, die es nicht mehr gibt (gelöschte Abteilung, kein
-  // Titel mehr vergeben), fällt weg, sobald die Listen da sind; sonst bliebe
-  // die Tabelle ohne sichtbaren Grund leer.
+  // Titel mehr vergeben, keine gültige Qualifikation dieser Art mehr), fällt
+  // weg, sobald die Listen da sind; sonst bliebe die Tabelle ohne sichtbaren
+  // Grund leer (ohne gültige Qualifikation fehlt sogar das Auswahlfeld).
   useEffect(() => {
     if (!departments || !teams || !locations || !jobTitles) return;
     const dept = new Set(departments.map((d) => d.id));
     const team = new Set(teams.map((t) => t.id));
     const loc = new Set(locations.map((l) => l.id));
     const title = new Set(jobTitles.map((t) => t.title));
+    // Ohne die Namen (noch nicht geladen) bleibt die Auswahl stehen.
+    const qualification = allQualificationNames
+      ? new Set(allQualificationNames.filter((q) => q.count > 0).map((q) => q.name))
+      : null;
     setFilters((f) => {
       const next = {
         ...f,
@@ -324,15 +339,17 @@ export function EmployeeListPage() {
         team_id: f.team_id.filter((id) => team.has(id)),
         location_id: f.location_id.filter((id) => loc.has(id)),
         job_title: f.job_title.filter((t) => title.has(t)),
+        qualification: qualification ? f.qualification.filter((n) => qualification.has(n)) : f.qualification,
       };
       const same =
         next.department_id.length === f.department_id.length &&
         next.team_id.length === f.team_id.length &&
         next.location_id.length === f.location_id.length &&
-        next.job_title.length === f.job_title.length;
+        next.job_title.length === f.job_title.length &&
+        next.qualification.length === f.qualification.length;
       return same ? f : next;
     });
-  }, [departments, teams, locations, jobTitles]);
+  }, [departments, teams, locations, jobTitles, allQualificationNames]);
 
   const sortBy = (field: EmployeeSortField) => {
     const next = nextSort({ key: filters.sort, dir: filters.dir }, field);
@@ -437,6 +454,7 @@ export function EmployeeListPage() {
       { key: 'department_id', label: 'Abteilung' },
       { key: 'team_id', label: 'Team' },
       { key: 'location_id', label: 'Standort' },
+      { key: 'qualification', label: 'Qualifikation' },
     ];
     const gleich = (a: (string | number)[], b: (string | number)[]) =>
       a.length === b.length && [...a].sort().join('|') === [...b].sort().join('|');
@@ -522,6 +540,16 @@ export function EmployeeListPage() {
             onChange={(v) => set({ location_id: v as number[] })}
             options={(locations ?? []).map((l) => ({ value: l.id, label: l.name }))}
           />
+          {(qualificationNames?.length ?? 0) > 0 && (
+            <MultiSelect
+              allLabel="Alle Qualifikationen"
+              width={190}
+              searchable
+              value={filters.qualification}
+              onChange={(v) => set({ qualification: v as string[] })}
+              options={(qualificationNames ?? []).map((q) => ({ value: q.name, label: q.name, hint: String(q.count) }))}
+            />
+          )}
         </div>
 
         <div
@@ -574,6 +602,7 @@ export function EmployeeListPage() {
                     department_id: EMPTY_FILTERS.department_id,
                     team_id: EMPTY_FILTERS.team_id,
                     location_id: EMPTY_FILTERS.location_id,
+                    qualification: EMPTY_FILTERS.qualification,
                   })
                 }
               >

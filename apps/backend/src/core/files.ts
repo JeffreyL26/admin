@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { permits, type AdminArea } from '@ohrganize/shared';
+import { filePreviewType, permits, type AdminArea } from '@ohrganize/shared';
 import { config } from '../config.js';
 import { dataKey, getDb, inTransaction, isDatabaseEncrypted } from '../db/db.js';
 import { auditStandalone } from './audit.js';
@@ -55,6 +55,8 @@ const FILE_REFERENCES: ReadonlyArray<readonly [string, string, AdminArea]> = [
   ['employees', 'photo_thumb_file_id', 'personal'],
   ['contracts', 'document_file_id', 'personal'],
   ['documents', 'file_id', 'personal'],
+  // Nachweis einer Qualifikation (Migration 122_employee_qualifications).
+  ['employee_qualifications', 'file_id', 'personal'],
   ['sick_notes', 'certificate_file_id', 'abwesenheit'],
   ['training_registrations', 'certificate_file_id', 'leistung'],
   ['freelancer_invoices', 'file_id', 'verguetung'],
@@ -658,6 +660,7 @@ function plausibleMimeType(mime: string): string {
 const EXECUTIVE_FILE_SQL = [
   ['contracts', 'document_file_id'],
   ['documents', 'file_id'],
+  ['employee_qualifications', 'file_id'],
   ['certificates', 'file_id'],
   ['freelancer_invoices', 'file_id'],
 ]
@@ -779,12 +782,14 @@ export async function fileRoutes(app: FastifyInstance): Promise<void> {
     // Der Zugriff auf eine Personalakte ist nachvollziehbar zu machen — der
     // Download selbst ist öffentlich signiert und hinterlässt keine Spur mehr.
     auditStandalone(req, 'file.sign', 'file', id, { original_name: record.original_name });
-    return { url: signDownloadUrl(id) };
+    // Name und Typ für die Vorschau im Fenster (FilePreview): Sie entscheidet
+    // daran, ob sie die Datei zeigt oder nur zum Herunterladen anbietet.
+    return { url: signDownloadUrl(id), original_name: record.original_name, mime_type: record.mime_type };
   });
 
   app.get('/api/files/:id/download', { config: { public: true } }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
-    const { expires, sig } = req.query as { expires?: unknown; sig?: unknown };
+    const { expires, sig, inline } = req.query as { expires?: unknown; sig?: unknown; inline?: unknown };
     if (typeof expires !== 'string' || typeof sig !== 'string' || !expires) {
       throw unauthorized('Download-Link ist ungültig');
     }
@@ -816,8 +821,14 @@ export async function fileRoutes(app: FastifyInstance): Promise<void> {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw notFound('Dateiinhalt fehlt im Storage');
       throw err;
     }
+    // Vorschau im Fenster (inline=1): nur für Typen, die keinen Code
+    // ausführen (shared filePreviewType: PDF, Rasterbilder, Text), und dann
+    // mit deren festem Content-Type statt des beim Upload gemeldeten. Alles
+    // andere bleibt ein Anhang, auch mit inline=1; der Parameter steht
+    // deshalb nicht in der Signatur.
+    const preview = inline === '1' ? filePreviewType(record.mime_type) : null;
     reply
-      .header('Content-Type', plausibleMimeType(record.mime_type))
+      .header('Content-Type', preview ? preview.contentType : plausibleMimeType(record.mime_type))
       // nosniff gehört an die Route selbst, nicht nur in die Proxy-Konfigs
       // (deploy/): Im eingebetteten Desktop-Betrieb gibt es keinen Proxy, der
       // den Header ergänzt — ohne ihn dürfte der Browser den (clientseitig
@@ -829,7 +840,7 @@ export async function fileRoutes(app: FastifyInstance): Promise<void> {
       .header('Cache-Control', 'no-store, private')
       .header(
         'Content-Disposition',
-        `attachment; filename*=UTF-8''${encodeURIComponent(record.original_name)}`,
+        `${preview ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(record.original_name)}`,
       );
     // Entschlüsselt beim Ausliefern; Bestand aus der Zeit vor der
     // Verschlüsselung geht unverändert hinaus (core/fileCrypto.ts).

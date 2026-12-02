@@ -22,7 +22,7 @@ import type {
   SickNote,
   SurveyAnswer,
 } from '@ohrganize/shared';
-import { api, downloadFile, uploadFile } from './client';
+import { api, downloadFile, openFilePreview, uploadFile } from './client';
 
 export function useMyProfile() {
   return useQuery({
@@ -276,6 +276,13 @@ export function useUploadDocument() {
 export function useDocumentDownload() {
   return useMutation({
     mutationFn: (id: number) => downloadFile(`/api/me/documents/${id}/download`),
+  });
+}
+
+/** Eigenes Dokument im neuen Tab ansehen (openFilePreview), signiert wie der Download. */
+export function useDocumentPreview() {
+  return useMutation({
+    mutationFn: (id: number) => openFilePreview(`/api/me/documents/${id}/download`),
   });
 }
 

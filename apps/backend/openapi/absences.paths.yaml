@@ -6,7 +6,7 @@ paths:
       responses:
         "200": { description: Liste der Arten }
     post:
-      summary: Abwesenheitsart anlegen
+      summary: "Abwesenheitsart anlegen; Krankheit mit Nachweis traegt proof_from_day (Nachweis ab diesem Krankheitstag, 1 bis 30, ohne Angabe 4 nach Paragraf 5 EFZG), andere Kategorien speichern null"
       responses:
         "201": { description: Art angelegt }
         "400":
@@ -33,7 +33,7 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
   /api/absences/types/{id}:
     put:
-      summary: Abwesenheitsart bearbeiten
+      summary: Abwesenheitsart bearbeiten (proof_from_day wie beim Anlegen; ohne Angabe bleibt der bisherige Wert)
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       responses:
@@ -187,9 +187,9 @@ paths:
         - { name: employee_id, in: query, schema: { type: integer }, description: "Nur Krankmeldungen dieser Person (alle Jahre, sofern year fehlt)" }
         - { name: active_on, in: query, schema: { type: string, format: date }, description: "Nur Krankmeldungen, die diesen Tag einschliessen (Dashboard)" }
       responses:
-        "200": { description: Krankmeldungen mit Antrags- und Mitarbeiterdaten }
+        "200": { description: "Krankmeldungen mit Antrags- und Mitarbeiterdaten; certificate_due_date ist die Frist nach der Regel der Art (Tag proof_from_day der AU-Kette, frühestens der Beginn), certificate_required, ob ein Nachweis noetig ist, certificate_state der Stand (eingereicht, verspaetet, vorliegend, nicht_noetig, nicht_erforderlich, offen, ueberfaellig)" }
     post:
-      summary: Krankmeldung erfassen (legt intern den Abwesenheitsantrag an; AU-Frist = 3. Kalendertag)
+      summary: "Krankmeldung erfassen (legt intern den Abwesenheitsantrag an); certificate_status vorliegend oder nicht_noetig vermerkt den Nachweis ohne Datei (eAU), ein Eingangsdatum verlangt Datei oder vorliegend"
       responses:
         "201": { description: Krankmeldung angelegt }
         "400":
@@ -210,12 +210,12 @@ paths:
         "200": { description: "{ absences: [...] }" }
   /api/absences/sick-notes/missing:
     get:
-      summary: Fehlende AU-Bescheinigungen (Frist überschritten, kein Upload)
+      summary: "Fehlende AU-Bescheinigungen: Nachweis noetig nach der Regel der Art, Frist ueberschritten, weder Datei noch Vermerk"
       responses:
-        "200": { description: Überfällige Krankmeldungen }
+        "200": { description: "Ueberfaellige Krankmeldungen, nach Frist sortiert" }
   /api/absences/sick-notes/{id}:
     patch:
-      summary: "AU-Bescheinigung nachtragen (Datei, Eingangsdatum) oder Ende verschieben (date_to, Tage neu gezaehlt)"
+      summary: "AU-Bescheinigung nachtragen (Datei, Eingangsdatum), als vorliegend oder nicht noetig vermerken (certificate_status, null nimmt den Vermerk zurueck) oder Ende verschieben (date_to, Tage neu gezaehlt)"
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       requestBody:
@@ -225,6 +225,7 @@ paths:
               type: object
               properties:
                 certificate_file_id: { type: integer, nullable: true }
+                certificate_status: { type: string, enum: [vorliegend, nicht_noetig], nullable: true }
                 received_date: { type: string, format: date, nullable: true }
                 date_to: { type: string, format: date }
       responses:

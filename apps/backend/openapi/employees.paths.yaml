@@ -10,11 +10,12 @@ paths:
         - { name: department_id, in: query, schema: { type: integer } }
         - { name: team_id, in: query, schema: { type: integer } }
         - { name: location_id, in: query, schema: { type: integer } }
+        - { name: qualification, in: query, schema: { type: string }, description: "Kommagetrennte Namen; trifft Personen mit einer heute gueltigen Qualifikation eines dieser Namen (Leitungspersonen nur mit Recht Leitung lesen)" }
         - { name: sort, in: query, schema: { type: string, enum: [last_name, first_name, personnel_number, hire_date, job_title, department, employee_type, seniority, location, status, email, phone, manager, weekly_hours, annual_leave_days, exit_date, nationality, highest_degree] }, description: "Sortierfeld (Vorgabe last_name); seniority aufsteigend = kuerzeste Betriebszugehoerigkeit zuerst. Leere Werte stehen am Ende." }
         - { name: dir, in: query, schema: { type: string, enum: [asc, desc] } }
         - { name: fields, in: query, schema: { type: string, enum: [lite, full] } }
       responses:
-        "200": { description: "{ employees: [...] }; ohne fields=lite traegt jede Zeile long_absence: Zusatz zum Status { kind (sonder oder krankheit), label, since, until } fuer eine genehmigte Sonderabwesenheit ab sechs Wochen, die heute andauert, oder eine eigene AU-Kette seit mehr als 42 Tagen; null ohne Recht Abwesenheit lesen" }
+        "200": { description: "{ employees: [...] }; jede Zeile traegt qualifications (Namen der heute gueltigen Qualifikationen, durch Komma und Leerzeichen getrennt, oder null); ohne fields=lite traegt jede Zeile long_absence: Zusatz zum Status { kind (sonder oder krankheit), label, since, until } fuer eine genehmigte Sonderabwesenheit ab sechs Wochen, die heute andauert, oder eine eigene AU-Kette seit mehr als 42 Tagen; null ohne Recht Abwesenheit lesen" }
     post:
       summary: Mitarbeiter:in anlegen (typabhängige Pflichtfelder serverseitig validiert; photo_file_id = Original, photo_thumb_file_id = Vorschaubild dazu)
       responses:
@@ -80,6 +81,73 @@ paths:
         - { name: id, in: path, required: true, schema: { type: integer } }
       responses:
         "204": { description: Gelöscht }
+  /api/employees/qualification-names:
+    get:
+      summary: Vergebene Qualifikationsnamen mit Anzahl (Vorschlaege im Formular, Filter der Personalliste)
+      responses:
+        "200": { description: "{ names: [{ name, count }] }; count = Personen, fuer die die Art heute gilt (0 = nur abgelaufene). Ohne Recht Leitung lesen ohne Leitungspersonen" }
+  /api/employees/{id}/qualifications:
+    get:
+      summary: Qualifikationen einer Person (Fuehrerschein, Ersthelfer ...), Leitungspersonen nur mit Recht Leitung lesen
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "{ qualifications: [{ id, name, detail, acquired_on, valid_until, file_id, file_name, note }] }" }
+    post:
+      summary: Qualifikation anlegen (Nachweis zuvor ueber POST /api/files hochladen; auditiert)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "201": { description: "{ qualification }" }
+        "400": { description: "Validierungsfehler (gueltig bis vor erworben)" }
+        "403": { description: "Datei, die das Konto nicht lesen darf (assertMayLinkFiles; unbekannte Datei-ID 404)" }
+  /api/employees/{id}/qualifications/{qid}:
+    patch:
+      summary: Qualifikation aendern; ein ersetzter oder entfernter Nachweis wird aufgeraeumt, wenn nichts anderes auf ihn zeigt
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: qid, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "{ qualification }" }
+        "403": { description: "Datei, die das Konto nicht lesen darf (assertMayLinkFiles; unbekannte Datei-ID 404)" }
+        "404": { description: Qualifikation nicht gefunden }
+    delete:
+      summary: Qualifikation loeschen (samt Nachweis, wenn nichts anderes auf ihn zeigt)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: qid, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Geloescht }
+  /api/employees/{id}/equipment:
+    get:
+      summary: Arbeitsmittel einer Person (Firmenhandy, Laptop, Dienstwagen ...), ausgegebene und zurueckgegebene
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "{ equipment: [{ id, kind, label, identifier, issued_on, returned_on, note }] }" }
+    post:
+      summary: Arbeitsmittel ausgeben (auditiert)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "201": { description: "{ equipment }" }
+        "400": { description: "Validierungsfehler (Rueckgabe vor Ausgabe)" }
+  /api/employees/{id}/equipment/{eid}:
+    patch:
+      summary: Arbeitsmittel aendern oder als zurueckgegeben vermerken (returned_on)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: eid, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "{ equipment }" }
+        "404": { description: Arbeitsmittel nicht gefunden }
+    delete:
+      summary: Arbeitsmittel loeschen (Fehleintrag; eine Rueckgabe wird ueber returned_on vermerkt)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: eid, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Geloescht }
   /api/employees/{id}/contracts:
     get:
       summary: Vertragshistorie eines Mitarbeitenden (neueste zuerst)
@@ -229,7 +297,7 @@ paths:
       responses:
         "200": { description: Dokument }
     delete:
-      summary: Dokument löschen (Metadaten; Datei bleibt im Storage)
+      summary: Dokument loeschen samt Datei, sofern kein anderer Datensatz auf sie zeigt (Audit file_deleted); war es die aktuelle Version, gilt die vorige wieder
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       responses:

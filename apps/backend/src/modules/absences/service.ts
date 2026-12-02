@@ -23,6 +23,8 @@ import {
   isScheduledDay,
   leaveEntitlementForPeriods,
   longAbsenceFor,
+  sickChainSpans,
+  sickNoteCertificate,
   regionCodesFor,
   workScheduleOf,
   type CountryCode,
@@ -31,6 +33,8 @@ import {
   type EntitlementPeriod,
   type LongAbsence,
   type LongLeaveRequest,
+  type SickNoteCertificateState,
+  type SickNoteCertificateStatus,
   type RegionCode,
   type SickChainNote,
   type WorkSchedule,
@@ -1745,6 +1749,37 @@ export function sickChainNotesFor(employeeIds: readonly number[]): SickChainRow[
     employeeIds.map(() => '?').join(','),
     employeeIds,
   );
+}
+
+/** Was sickNoteCertificate an einer Krankmeldung braucht (Zeile mit Art, siehe SICK_SELECT). */
+export interface SickNoteCertificateRow {
+  id: number;
+  employee_id: number;
+  date_from: string;
+  date_to: string;
+  certificate_file_id: number | null;
+  certificate_status: SickNoteCertificateStatus | null;
+  received_date: string | null;
+  requires_proof: number;
+  proof_from_day: number | null;
+}
+
+/**
+ * Nachweisfelder der Krankmeldungen (shared sickNoteCertificate): wirksame
+ * Frist in `certificate_due_date` statt des gespeicherten Erstwerts, dazu
+ * `certificate_required` und `certificate_state`. Die AU-Ketten kommen aus
+ * `chains` oder werden für die Personen der Zeilen geladen
+ * (sickChainNotesFor, alle nicht stornierten Meldungen). Eine Stelle für
+ * HR-Liste, fehlende Nachweise und Portal.
+ */
+export function withSickNoteCertificate<T extends SickNoteCertificateRow>(
+  rows: readonly T[],
+  chains?: Map<number, { from: string; to: string }>,
+): (T & { certificate_due_date: string; certificate_required: boolean; certificate_state: SickNoteCertificateState })[] {
+  if (rows.length === 0) return [];
+  const spans = chains ?? sickChainSpans(sickChainNotesFor([...new Set(rows.map((r) => r.employee_id))]));
+  const today = todayIso();
+  return rows.map((row) => ({ ...row, ...sickNoteCertificate(row, spans.get(row.id), today) }));
 }
 
 /**

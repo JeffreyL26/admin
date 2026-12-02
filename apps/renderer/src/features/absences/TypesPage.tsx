@@ -2,6 +2,7 @@ import React, { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarOff, Info, ListPlus, Pencil, Plus, ShieldAlert, Trash2, X } from 'lucide-react';
 import {
+  DEFAULT_PROOF_FROM_DAY,
   formatDate,
   looksLikeHomeOffice,
   ABSENCE_CATEGORY_LABELS,
@@ -36,6 +37,8 @@ interface TypeForm {
   portal_visibility: PortalVisibility;
   /** Zusatz zum Status ab sechs Wochen (nur Sonderabwesenheit). */
   long_absence_hint: boolean;
+  /** Nachweis ab diesem Krankheitstag (nur Krankheit mit Nachweis); leer = gesetzliche Vorgabe. */
+  proof_from_day: number | null;
 }
 
 const EMPTY_FORM: TypeForm = {
@@ -50,6 +53,7 @@ const EMPTY_FORM: TypeForm = {
   active: true,
   portal_visibility: 'name',
   long_absence_hint: true,
+  proof_from_day: null,
 };
 
 const EMPTY_ELIGIBILITY: AbsenceTypeEligibility = { role_ids: [], employee_rules: [] };
@@ -176,7 +180,13 @@ export function TypesPage() {
                         <span className="row row--wrap" style={{ gap: 5 }}>
                           <Badge tone={t.paid === 1 ? 'green' : 'neutral'}>{t.paid === 1 ? 'bezahlt' : 'unbezahlt'}</Badge>
                           {t.affects_balance === 1 && <Badge tone="blue">saldowirksam</Badge>}
-                          {t.requires_proof === 1 && <Badge tone="yellow">Nachweis</Badge>}
+                          {t.requires_proof === 1 && (
+                            <Badge tone="yellow">
+                              {t.category === 'krankheit'
+                                ? `Nachweis ab Tag ${t.proof_from_day ?? DEFAULT_PROOF_FROM_DAY}`
+                                : 'Nachweis'}
+                            </Badge>
+                          )}
                           {t.requires_approval === 1 && <Badge tone="navy">Genehmigung</Badge>}
                           {t.portal_visibility === 'neutral' && <Badge tone="neutral">Portal: „Abwesend“</Badge>}
                           {t.category === 'sonder' && t.long_absence_hint === 1 && <Badge tone="yellow">im Status</Badge>}
@@ -231,6 +241,7 @@ export function TypesPage() {
                                   active: t.active === 1,
                                   portal_visibility: t.portal_visibility ?? 'name',
                                   long_absence_hint: t.long_absence_hint === 1,
+                                  proof_from_day: t.proof_from_day ?? null,
                                 },
                               })
                             }
@@ -505,6 +516,32 @@ function TypeDialog({
             <input type="checkbox" checked={form.requires_proof} onChange={(e) => set({ requires_proof: e.target.checked })} />
             Nachweis erforderlich
           </label>
+          {isSickness && form.requires_proof && (
+            <label className="row" style={{ gap: 8, paddingLeft: 26 }}>
+              Nachweis ab dem
+              <input
+                className="hm-input"
+                type="number"
+                min={1}
+                max={30}
+                style={{ width: 64 }}
+                // Leer heisst gesetzliche Vorgabe (Platzhalter); ein Wert
+                // ausserhalb von 1 bis 30 wird nicht uebernommen, das Feld
+                // behaelt dann den letzten gueltigen.
+                placeholder={String(DEFAULT_PROOF_FROM_DAY)}
+                value={form.proof_from_day ?? ''}
+                onChange={(e) => {
+                  if (e.target.value === '') {
+                    set({ proof_from_day: null });
+                    return;
+                  }
+                  const day = Number(e.target.value);
+                  if (Number.isInteger(day) && day >= 1 && day <= 30) set({ proof_from_day: day });
+                }}
+              />
+              . Krankheitstag (gesetzlich ab dem {DEFAULT_PROOF_FROM_DAY}., § 5 EFZG)
+            </label>
+          )}
           <label className="hm-checkbox">
             <input type="checkbox" checked={form.requires_approval} onChange={(e) => set({ requires_approval: e.target.checked })} />
             genehmigungspflichtig

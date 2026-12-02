@@ -569,4 +569,52 @@ export const employeesMigrations: Migration[] = [
       ALTER TABLE employees ADD COLUMN further_nationalities TEXT;
     `,
   },
+  {
+    // Qualifikationen je Person (shared/qualifications.ts): Art frei mit
+    // Vorschlaegen (Fuehrerschein, Ersthelfer ...), Detail (Klassen),
+    // erworben, gueltig bis (Dashboard erinnert QUALIFICATION_WARN_DAYS
+    // vorher), Nachweis als Datei (FILE_REFERENCES, Bereich personal).
+    name: '122_employee_qualifications',
+    sql: `
+      CREATE TABLE employee_qualifications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        detail TEXT,
+        acquired_on TEXT,
+        valid_until TEXT,
+        file_id INTEGER REFERENCES files(id),
+        note TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX idx_employee_qualifications_employee ON employee_qualifications(employee_id);
+      CREATE INDEX idx_employee_qualifications_valid_until
+        ON employee_qualifications(valid_until) WHERE valid_until IS NOT NULL;
+      CREATE INDEX idx_employee_qualifications_file
+        ON employee_qualifications(file_id) WHERE file_id IS NOT NULL;
+    `,
+  },
+  {
+    // Arbeitsmittel je Person (Firmenhandy, Laptop, Dienstwagen ...): Art aus
+    // EQUIPMENT_KINDS (geprueft in validation.ts, kein CHECK, damit eine neue
+    // Art keinen Tabellenumbau braucht), Bezeichnung, Kennung, Ausgabe und
+    // Rueckgabe. Offene Stuecke nennt das Dashboard vor dem Austritt.
+    name: '123_employee_equipment',
+    sql: `
+      CREATE TABLE employee_equipment (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        label TEXT NOT NULL,
+        identifier TEXT,
+        issued_on TEXT,
+        returned_on TEXT,
+        note TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX idx_employee_equipment_employee ON employee_equipment(employee_id);
+    `,
+  },
 ];

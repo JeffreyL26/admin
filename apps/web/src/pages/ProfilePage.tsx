@@ -2,11 +2,15 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   EMPLOYEE_TYPE_LABELS,
+  EQUIPMENT_KIND_LABELS,
   HIGHEST_DEGREE_LABELS,
   RESIDENCE_PERMIT_LABELS,
   nationalitiesLabel,
+  qualificationState,
   todayIsoLocal,
   type EmployeeType,
+  type MeEquipment,
+  type MeQualification,
   type HighestDegree,
   type ResidencePermitType,
 } from '@ohrganize/shared';
@@ -131,6 +135,58 @@ function PasswordCard() {
           </button>
         </div>
       </form>
+    </Card>
+  );
+}
+
+/**
+ * Qualifikationen aus der Personalakte, nur lesend (gepflegt von der
+ * Personalabteilung). Erscheint nur mit Inhalt.
+ */
+function QualificationsCard({ qualifications }: { qualifications: MeQualification[] }) {
+  const today = todayIsoLocal();
+  return (
+    <Card title="Qualifikationen">
+      <div style={{ marginTop: -6 }}>
+        {qualifications.map((q, i) => {
+          const state = qualificationState(q.valid_until, today);
+          return (
+            <Row
+              key={`${q.name}-${i}`}
+              label={q.detail ? `${q.name} (${q.detail})` : q.name}
+              value={
+                <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                  {q.valid_until ? `gültig bis ${formatDate(q.valid_until)}` : 'unbefristet'}
+                  {state === 'abgelaufen' && <span className="pt-chip pt-chip--danger">abgelaufen</span>}
+                  {state === 'laeuft_ab' && <span className="pt-chip pt-chip--warning">läuft bald ab</span>}
+                </span>
+              }
+            />
+          );
+        })}
+      </div>
+    </Card>
+  );
+}
+
+/**
+ * Arbeitsmittel, die heute bei der Person sind (Firmenhandy, Laptop,
+ * Dienstwagen ...), nur lesend. Erscheint nur mit Inhalt.
+ */
+function EquipmentCard({ equipment }: { equipment: MeEquipment[] }) {
+  return (
+    <Card title="Arbeitsmittel">
+      <div style={{ marginTop: -6 }}>
+        {equipment.map((e, i) => (
+          <Row
+            key={`${e.kind}-${e.label}-${i}`}
+            label={EQUIPMENT_KIND_LABELS[e.kind] ?? e.kind}
+            value={[e.label, e.identifier, e.issued_on ? `seit ${formatDate(e.issued_on)}` : null]
+              .filter(Boolean)
+              .join(', ')}
+          />
+        ))}
+      </div>
     </Card>
   );
 }
@@ -275,6 +331,12 @@ export function ProfilePage() {
               </div>
             )}
           </Card>
+          {profile && profile.qualifications && profile.qualifications.length > 0 && (
+            <QualificationsCard qualifications={profile.qualifications} />
+          )}
+          {profile && profile.equipment && profile.equipment.length > 0 && (
+            <EquipmentCard equipment={profile.equipment} />
+          )}
           <ThemeCard />
           <PasswordCard />
         </div>

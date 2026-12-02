@@ -1,6 +1,7 @@
 import {
   LICENSE_ERROR_CODES,
   LICENSE_STATE_HEADER,
+  filePreviewType,
   tokenLifetimeMs,
   tokenSessionInfo,
   type LicenseState,
@@ -214,10 +215,43 @@ export async function uploadFile<T>(
  */
 export async function downloadFile(signPath: string): Promise<void> {
   const { url } = await api.post<{ url: string }>(signPath);
+  startDownload(`${API_BASE}${url}`);
+}
+
+function startDownload(href: string): void {
   const a = document.createElement('a');
-  a.href = `${API_BASE}${url}`;
+  a.href = href;
   a.download = '';
   document.body.appendChild(a);
   a.click();
   a.remove();
+}
+
+/**
+ * Datei in einem neuen Browser-Tab ansehen (PDF, Bild, Text; shared
+ * filePreviewType). Ein Fenster in der Seite wie in der Desktop-App gibt es
+ * im Portal nicht: Der Proxy verbietet Rahmen (frame-ancestors 'none',
+ * X-Frame-Options DENY), und ein Rahmen aus einem Blob bräuchte eine
+ * gelockerte CSP. Der Tab entsteht noch im Klick (sonst hielte ihn der
+ * Popup-Blocker auf) und wird erst nach dem Signieren auf die Datei gelenkt;
+ * `inline=1` lässt der Server nur für diese Typen gelten, mit festem
+ * Content-Type. Lässt sich die Datei nicht zeigen oder blockiert der Browser
+ * den Tab, wird sie heruntergeladen.
+ */
+export async function openFilePreview(signPath: string): Promise<void> {
+  const tab = window.open('', '_blank');
+  try {
+    const { url, mime_type } = await api.post<{ url: string; mime_type?: string }>(signPath);
+    const href = `${API_BASE}${url}`;
+    if (!tab || !mime_type || !filePreviewType(mime_type)) {
+      tab?.close();
+      startDownload(href);
+      return;
+    }
+    tab.opener = null;
+    tab.location.href = `${href}&inline=1`;
+  } catch (err) {
+    tab?.close();
+    throw err;
+  }
 }

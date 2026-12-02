@@ -519,16 +519,22 @@ const sick1 = await post('/api/absences/sick-notes', {
   date_to: '2026-06-03',
 });
 const s1 = sick1.json().sick_note;
+// Regel der Art Krankheit ab Werk: Nachweis ab dem 4. Tag (Paragraf 5 EFZG).
+// Drei Tage brauchen keinen, die Frist waere der 4. Tag.
 check(
-  'Krankmeldung → 201, auto-genehmigt, AU-Frist 3. Kalendertag',
-  sick1.statusCode === 201 && s1.request_status === 'genehmigt' && s1.certificate_due_date === '2026-06-03',
+  'Krankmeldung → 201, auto-genehmigt, drei Tage ohne Nachweis (Frist 4. Tag)',
+  sick1.statusCode === 201 &&
+    s1.request_status === 'genehmigt' &&
+    s1.certificate_due_date === '2026-06-04' &&
+    s1.certificate_required === false &&
+    s1.certificate_state === 'nicht_erforderlich',
   sick1.json(),
 );
-const missing = await get('/api/absences/sick-notes/missing');
+const missingShort = await get('/api/absences/sick-notes/missing');
 check(
-  'Fehlende Bescheinigung wird gelistet',
-  missing.json().sick_notes.some((n: { id: number }) => n.id === s1.id),
-  missing.json(),
+  'Drei Tage ohne Nachweis fehlen nicht',
+  !missingShort.json().sick_notes.some((n: { id: number }) => n.id === s1.id),
+  missingShort.json(),
 );
 
 const followUp = await post('/api/absences/sick-notes', {
@@ -538,6 +544,22 @@ const followUp = await post('/api/absences/sick-notes', {
   follow_up_of_id: s1.id,
 });
 check('Folgebescheinigung verknüpft', followUp.statusCode === 201 && followUp.json().sick_note.follow_up_of_id === s1.id);
+// Mit der Folgebescheinigung umfasst die AU-Kette fuenf Tage: Beide brauchen
+// einen Nachweis bis zum 4. Tag der Kette, der der Beginn der Folge ist.
+check(
+  'Folgebescheinigung: Kette verlangt Nachweis, Frist 4. Tag der Kette',
+  followUp.json().sick_note.certificate_required === true &&
+    followUp.json().sick_note.certificate_due_date === '2026-06-04' &&
+    followUp.json().sick_note.certificate_state === 'ueberfaellig',
+  followUp.json(),
+);
+const missing = await get('/api/absences/sick-notes/missing');
+check(
+  'Fehlende Bescheinigung wird gelistet, sobald die Kette sie verlangt',
+  missing.json().sick_notes.some((n: { id: number }) => n.id === s1.id) &&
+    missing.json().sick_notes.some((n: { id: number }) => n.id === followUp.json().sick_note.id),
+  missing.json(),
+);
 const badFollowUp = await post('/api/absences/sick-notes', {
   employee_id: 2,
   date_from: '2026-06-08',
@@ -2200,6 +2222,89 @@ check('Kalender-Teamfilter', calFiltered.json().employees.length === 2);
   const removed = await post('/api/absences/home-office', { employee_id: dora, date: '2026-12-02', home_office: false });
   const left = db.prepare('SELECT COUNT(*) AS n FROM home_office_exceptions WHERE employee_id = ?').get(dora) as { n: number };
   check('Home Office: zurueck zum Buerotag entfernt die Ausnahme, keine mehr', removed.json().exception === null && left.n === 0, left);
+}
+
+// ------------------------------------------- AU-Nachweis: Vermerk und Regel ---
+{
+  const patchSick = (id: number, payload: Record<string, unknown>) =>
+    app.inject({ method: 'PATCH', url: `/api/absences/sick-notes/${id}`, headers: auth, payload });
+  const emp = Number(
+    insertEmp.run('Nora', 'Nachweis', '2025-01-01', 30, 1, 1, null).lastInsertRowid,
+  );
+  const long = await post('/api/absences/sick-notes', { employee_id: emp, date_from: '2026-09-07', date_to: '2026-09-11' });
+  const longNote = long.json().sick_note;
+  check('AU-Regel: fuenf Tage verlangen Nachweis', long.statusCode === 201 && longNote.certificate_required === true, long.json());
+
+  const noFile = await post('/api/absences/sick-notes', {
+    employee_id: emp, date_from: '2026-09-21', date_to: '2026-09-25', received_date: '2026-09-22',
+  });
+  check('AU-Regel: Eingangsdatum ohne Datei oder Vermerk → 400', noFile.statusCode === 400, noFile.json());
+
+  const marked = await patchSick(longNote.id, { certificate_status: 'vorliegend', received_date: '2026-09-09' });
+  check(
+    'AU-Regel: eAU als vorliegend vermerkt, ohne Datei',
+    marked.statusCode === 200 &&
+      marked.json().sick_note.certificate_state === 'vorliegend' &&
+      marked.json().sick_note.certificate_file_id === null,
+    marked.json(),
+  );
+  const missingAfter = await get('/api/absences/sick-notes/missing');
+  check(
+    'AU-Regel: vermerkter Nachweis fehlt nicht mehr',
+    !missingAfter.json().sick_notes.some((n: { id: number }) => n.id === longNote.id),
+    missingAfter.json(),
+  );
+  const strayDate = await patchSick(longNote.id, { certificate_status: 'nicht_noetig', received_date: '2026-09-10' });
+  check('AU-Regel: Eingangsdatum mit Vermerk nicht noetig → 400', strayDate.statusCode === 400, strayDate.json());
+  const notNeeded = await patchSick(longNote.id, { certificate_status: 'nicht_noetig', received_date: null });
+  check('AU-Regel: als nicht noetig vermerkt', notNeeded.json().sick_note?.certificate_state === 'nicht_noetig', notNeeded.json());
+  const reset = await patchSick(longNote.id, { certificate_status: null, received_date: null });
+  check('AU-Regel: Vermerk zurueckgenommen, wieder ueberfaellig', reset.json().sick_note?.certificate_state === 'ueberfaellig', reset.json());
+  const badStatus = await patchSick(longNote.id, { certificate_status: 'vielleicht' });
+  check('AU-Regel: unbekannter Vermerk → 400', badStatus.statusCode === 400, badStatus.json());
+
+  // Regel der Art: Nachweis ab dem 1. Tag, dann braucht auch ein Tag einen.
+  // Die Art, die Krankmeldungen ohne Kind krank nutzen (fester Name).
+  const sickTypeId = (
+    db.prepare('SELECT r.type_id FROM sick_notes s JOIN absence_requests r ON r.id = s.absence_request_id WHERE s.id = ?')
+      .get(longNote.id) as { type_id: number }
+  ).type_id;
+  const sickType = (await get('/api/absences/types')).json().types.find(
+    (t: { id: number }) => t.id === sickTypeId,
+  ) as Record<string, unknown>;
+  check('AU-Regel: Art Krankheit ab Werk ab dem 4. Tag', sickType.proof_from_day === 4, sickType);
+  const typeBody = (extra: Record<string, unknown>) => ({
+    name: sickType.name, category: sickType.category, paid: sickType.paid === 1,
+    affects_balance: sickType.affects_balance === 1, requires_proof: sickType.requires_proof === 1,
+    requires_approval: sickType.requires_approval === 1, color: sickType.color, ...extra,
+  });
+  const setDay = await app.inject({
+    method: 'PUT', url: `/api/absences/types/${sickType.id}`, headers: auth, payload: typeBody({ proof_from_day: 1 }),
+  });
+  const oneDay = await post('/api/absences/sick-notes', { employee_id: emp, date_from: '2026-10-05', date_to: '2026-10-05' });
+  check(
+    'AU-Regel: ab dem 1. Tag verlangt auch ein Tag einen Nachweis, Frist der Beginn',
+    setDay.statusCode === 200 &&
+      oneDay.json().sick_note?.certificate_required === true &&
+      oneDay.json().sick_note?.certificate_due_date === '2026-10-05',
+    { setDay: setDay.json(), oneDay: oneDay.json() },
+  );
+  const keep = await app.inject({
+    method: 'PUT', url: `/api/absences/types/${sickType.id}`, headers: auth, payload: typeBody({}),
+  });
+  check('AU-Regel: ohne Angabe bleibt der Tag der Art', keep.json().type?.proof_from_day === 1, keep.json());
+  const backToDefault = await app.inject({
+    method: 'PUT', url: `/api/absences/types/${sickType.id}`, headers: auth, payload: typeBody({ proof_from_day: null }),
+  });
+  check('AU-Regel: null heisst gesetzliche Vorgabe', backToDefault.json().type?.proof_from_day === 4, backToDefault.json());
+  await app.inject({
+    method: 'PUT', url: `/api/absences/types/${sickType.id}`, headers: auth, payload: typeBody({ proof_from_day: 4 }),
+  });
+  const other = await post('/api/absences/types', {
+    name: 'Kur', category: 'sonder', paid: true, affects_balance: false, requires_proof: true,
+    requires_approval: true, color: '#336699', proof_from_day: 3,
+  });
+  check('AU-Regel: andere Kategorien speichern keinen Tag', other.statusCode === 201 && other.json().type?.proof_from_day === null, other.json());
 }
 
 await app.close();

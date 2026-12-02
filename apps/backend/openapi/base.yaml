@@ -188,8 +188,16 @@ paths:
         - { name: id, in: path, required: true, schema: { type: integer } }
         - { name: expires, in: query, required: true, schema: { type: integer } }
         - { name: sig, in: query, required: true, schema: { type: string } }
+        - { name: inline, in: query, schema: { type: string, enum: ["1"] }, description: "Vorschau im Fenster: nur PDF, PNG, JPEG, GIF, WebP und Text (shared filePreviewType) kommen inline mit festem Content-Type, alles andere bleibt ein Anhang. Nicht Teil der Signatur." }
       responses:
         "200": { description: Dateiinhalt }
+  /api/files/{id}/sign:
+    post:
+      summary: Kurzlebige signierte Download-URL ausstellen (Leserecht ueber FILE_REFERENCES, auditiert als file.sign)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "{ url, original_name, mime_type }; Name und Typ fuer die Vorschau im Fenster" }
 
   # ---------------------------------------------------------------------------
   # Self-Service-Endpunkte des Mitarbeitenden-Web-Portals (/api/me/*).
@@ -201,7 +209,7 @@ paths:
     get:
       summary: Eigene Stammdaten lesen (ohne Bank-/Steuerdaten)
       responses:
-        "200": { description: "{ profile } inkl. Abteilungs-/Team-/Standortnamen, Staatsangehörigkeit samt weiteren (further_nationalities), Aufenthaltstitel, Abschluss und Probezeitende der aktuellen Vertragsversion" }
+        "200": { description: "{ profile } inkl. Abteilungs-/Team-/Standortnamen, Staatsangehörigkeit samt weiteren (further_nationalities), Aufenthaltstitel, Abschluss und Probezeitende der aktuellen Vertragsversion; qualifications [{ name, detail, acquired_on, valid_until }] und equipment [{ kind, label, identifier, issued_on }] (nur, was heute bei der Person ist), beide ohne Notizen und Nachweise" }
         "403":
           description: Kein verknüpftes oder kein aktives Personalprofil
           content:
@@ -310,13 +318,13 @@ paths:
         "200": { description: "{ days_counted, bundesland }" }
   /api/me/sick-notes:
     get:
-      summary: Eigene Krankmeldungen einsehen (inkl. AU-Frist)
+      summary: Eigene Krankmeldungen einsehen (inkl. AU-Frist und Stand des Nachweises)
       responses:
-        "200": { description: "{ sick_notes }" }
+        "200": { description: "{ sick_notes } mit certificate_due_date, certificate_required und certificate_state wie in der HR-Liste, dazu requires_proof und proof_from_day der Art" }
     post:
       summary: Krankmeldung einreichen (AU-Nachweis reicht die HR nach)
       responses:
-        "201": { description: "{ sick_note } inkl. certificate_due_date" }
+        "201": { description: "{ sick_note } inkl. certificate_due_date, certificate_required und certificate_state" }
   /api/me/team-calendar:
     get:
       x-status: planned

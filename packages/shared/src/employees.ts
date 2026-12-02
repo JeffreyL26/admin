@@ -234,8 +234,20 @@ export interface PersonnelDeadline {
   id: number;
   first_name: string;
   last_name: string;
-  kind: 'probezeit' | 'aufenthaltstitel';
+  /**
+   * probezeit: Ende der Probezeit; aufenthaltstitel: Ablauf des Titels;
+   * qualifikation: Ablauf einer Qualifikation (`label` = ihr Name, `item_id`);
+   * arbeitsmittel: Austritt mit noch nicht zurückgegebenen Arbeitsmitteln
+   * (`count`).
+   */
+  kind: 'probezeit' | 'aufenthaltstitel' | 'qualifikation' | 'arbeitsmittel';
   date: string;
+  /** Name der Qualifikation (kind qualifikation). */
+  label?: string | null;
+  /** Zeile der Qualifikation, damit mehrere je Person unterscheidbar sind. */
+  item_id?: number | null;
+  /** Anzahl noch nicht zurückgegebener Arbeitsmittel (kind arbeitsmittel). */
+  count?: number | null;
 }
 
 /**
@@ -256,6 +268,19 @@ export function personnelDeadlineText(d: PersonnelDeadline, today: string): stri
             ? `in ${days} Tagen`
             : `in ${Math.round(days / 7)} Wochen`;
   if (d.kind === 'probezeit') return `Für ${name} endet die Probezeit ${when ?? 'heute'}.`;
+  if (d.kind === 'qualifikation') {
+    const what = `„${d.label ?? 'Qualifikation'}“`;
+    return when === null
+      ? `Die Qualifikation ${what} von ${name} ist abgelaufen.`
+      : `Die Qualifikation ${what} von ${name} läuft ${when} ab.`;
+  }
+  if (d.kind === 'arbeitsmittel') {
+    const count = d.count ?? 1;
+    const items = count === 1 ? 'ein Arbeitsmittel' : `${count} Arbeitsmittel`;
+    return when === null
+      ? `${name} ist ausgetreten und hat noch ${items} nicht zurückgegeben.`
+      : `${name} tritt ${when} aus und hat noch ${items} nicht zurückgegeben.`;
+  }
   return when === null
     ? `Der Aufenthaltstitel von ${name} ist abgelaufen.`
     : `Der Aufenthaltstitel von ${name} läuft ${when} ab.`;
@@ -433,6 +458,11 @@ export interface EmployeeDto extends EmployeeLiteDto {
    * Liste und Einzelabruf, null ohne Recht "Abwesenheit: lesen".
    */
   long_absence?: LongAbsence | null;
+  /**
+   * Heute gültige Qualifikationen (Namen, kommagetrennt, alphabetisch), nur in
+   * der Personalliste; bei Leitungspersonen ohne Recht `leitung` null.
+   */
+  qualifications?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -891,6 +921,8 @@ export const EMPLOYEE_LIST_COLUMNS: EmployeeColumnDef[] = [
   { id: 'exit_date', label: 'Austritt', sort: 'exit_date' },
   { id: 'nationality', label: 'Staatsangehörigkeit', sort: 'nationality' },
   { id: 'highest_degree', label: 'Höchster Abschluss', sort: 'highest_degree' },
+  // Heute gültige Qualifikationen (Personalakte, Tab Qualifikationen); ohne Sortierung.
+  { id: 'qualifications', label: 'Qualifikationen' },
 ];
 
 export type EmployeeSortField =

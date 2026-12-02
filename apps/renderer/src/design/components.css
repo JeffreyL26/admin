@@ -392,6 +392,22 @@
   text-decoration: underline;
 }
 
+/* Titel einer Zeile, der die Vorschau oeffnet: sieht aus wie der fette Titel,
+   unterstreicht beim Ueberfahren (Dokumente, Nachweise). */
+.hm-title-button {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.hm-title-button:hover {
+  text-decoration: underline;
+}
+
 /* Knopf im Fliesstext, der wie ein Link aussieht (Verweis auf die Dokumentation). */
 .hm-doc-link {
   border: 0;
@@ -480,6 +496,49 @@
 }
 .hm-modal--wide {
   width: min(880px, calc(100vw - 48px));
+}
+.hm-modal--large {
+  width: min(1180px, calc(100vw - 48px));
+  height: calc(100vh - 80px);
+}
+.hm-modal--large .hm-modal__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Dateivorschau (components/FilePreview.tsx): PDF im eingebauten Betrachter,
+   Bild oder Text. */
+.hm-file-preview__frame,
+.hm-file-preview__image,
+.hm-file-preview__text {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--gray-25);
+}
+.hm-file-preview__image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+}
+.hm-file-preview__text {
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+}
+.hm-file-preview__image img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
 }
 .hm-modal__header {
   display: flex;

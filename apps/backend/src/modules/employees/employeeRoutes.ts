@@ -43,6 +43,7 @@ import {
   recountUpcomingRequests,
 } from '../absences/service.js';
 import { frozenDetails, mirrorDueContracts, syncCurrentContract, type ContractSync } from './contractRoutes.js';
+import { VALID_QUALIFICATION_SQL } from './recordRoutes.js';
 
 /**
  * Mehrfachauswahl in den Filtern: „Vollzeit ODER Werkstudent“. Der Client
@@ -183,6 +184,8 @@ const listQuerySchema = z.object({
   department_id: numberList,
   team_id: numberList,
   location_id: numberList,
+  /** Heute gültige Qualifikation mit einem dieser Namen (employee_qualifications). */
+  qualification: csvList,
   sort: z.enum(Object.keys(SORT_COLUMNS) as [keyof typeof SORT_COLUMNS]).optional(),
   dir: z.enum(['asc', 'desc']).optional(),
   fields: z.enum(['lite', 'full']).optional(),
@@ -196,7 +199,11 @@ const BASE_SELECT = `
          t.name AS team_name,
          l.name AS location_name,
          l.bundesland AS location_bundesland,
-         m.first_name || ' ' || m.last_name AS manager_name
+         m.first_name || ' ' || m.last_name AS manager_name,
+         (SELECT group_concat(name, ', ') FROM (
+            SELECT DISTINCT q.name FROM employee_qualifications q
+            WHERE q.employee_id = e.id AND ${VALID_QUALIFICATION_SQL}
+            ORDER BY q.name COLLATE NOCASE)) AS qualifications
   FROM employees e
   LEFT JOIN departments d ON d.id = e.department_id
   LEFT JOIN teams t ON t.id = e.team_id
@@ -240,6 +247,16 @@ function queryEmployees(query: ListQuery, mayExecutive = true): Record<string, u
   inFilter('e.team_id', query.team_id);
   inFilter('e.location_id', query.location_id);
   inFilter('e.job_title', query.job_title);
+  if (query.qualification?.length) {
+    // Leitungspersonen ohne das Recht treffen nie: Qualifikationen sind keine
+    // Verzeichnisdaten (wie bei der Suche).
+    where.push(
+      `${mayExecutive ? '' : 'e.executive = 0 AND '}EXISTS (SELECT 1 FROM employee_qualifications q
+        WHERE q.employee_id = e.id AND ${VALID_QUALIFICATION_SQL}
+          AND q.name IN (${query.qualification.map(() => '?').join(', ')}))`,
+    );
+    params.push(...query.qualification);
+  }
 
   if (query.search) {
     const like = `%${query.search.toLowerCase()}%`;
@@ -385,6 +402,7 @@ function fileIdsOfEmployee(employeeId: number): number[] {
        UNION SELECT photo_thumb_file_id FROM employees WHERE id = @id AND photo_thumb_file_id IS NOT NULL
        UNION SELECT document_file_id FROM contracts WHERE employee_id = @id AND document_file_id IS NOT NULL
        UNION SELECT file_id FROM documents WHERE employee_id = @id
+       UNION SELECT file_id FROM employee_qualifications WHERE employee_id = @id AND file_id IS NOT NULL
        UNION SELECT s.certificate_file_id FROM sick_notes s
          JOIN absence_requests r ON r.id = s.absence_request_id
          WHERE r.employee_id = @id AND s.certificate_file_id IS NOT NULL

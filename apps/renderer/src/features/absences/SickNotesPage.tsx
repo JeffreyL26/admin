@@ -2,7 +2,16 @@ import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarClock, Download, FilePlus2, FileWarning, Stethoscope, Upload } from 'lucide-react';
-import { addDaysIso, formatDate, todayIsoLocal, SICK_PAY_LIMIT_DAYS, type SickNote } from '@ohrganize/shared';
+import {
+  addDaysIso,
+  DEFAULT_PROOF_FROM_DAY,
+  formatDate,
+  todayIsoLocal,
+  SICK_NOTE_CERTIFICATE_STATE_LABELS,
+  SICK_PAY_LIMIT_DAYS,
+  type SickNote,
+  type SickNoteCertificateState,
+} from '@ohrganize/shared';
 import { api, downloadFile, uploadFile } from '../../api/client';
 import { Badge, Card, EmptyState, Field, PageHeader, Spinner } from '../../components/ui';
 import { Modal } from '../../components/Modal';
@@ -30,14 +39,73 @@ function personName(note: SickNote) {
   );
 }
 
-/** AU-Status: fehlt / fristgerecht / verspätet / überfällig. */
-function certificateBadge(note: SickNote) {
+/**
+ * Stand des Nachweises, vom Server nach der Regel der Art gerechnet
+ * (sickNoteCertificateState). Ältere Antworten ohne das Feld: Datei oder
+ * Frist wie bisher.
+ */
+function certificateState(note: SickNote): SickNoteCertificateState {
+  if (note.certificate_state) return note.certificate_state;
   if (note.certificate_file_id) {
-    const late = note.received_date && note.received_date > note.certificate_due_date;
-    return late ? <Badge tone="yellow">verspätet eingegangen</Badge> : <Badge tone="green">fristgerecht</Badge>;
+    return note.received_date && note.received_date > note.certificate_due_date ? 'verspaetet' : 'eingereicht';
   }
-  if (note.certificate_due_date < todayIsoLocal()) return <Badge tone="red">überfällig</Badge>;
-  return <Badge tone="neutral">fehlt noch</Badge>;
+  return note.certificate_due_date < todayIsoLocal() ? 'ueberfaellig' : 'offen';
+}
+
+const CERTIFICATE_TONES: Record<SickNoteCertificateState, 'green' | 'yellow' | 'red' | 'neutral'> = {
+  eingereicht: 'green',
+  verspaetet: 'yellow',
+  vorliegend: 'green',
+  nicht_noetig: 'neutral',
+  nicht_erforderlich: 'neutral',
+  offen: 'neutral',
+  ueberfaellig: 'red',
+};
+
+/** Braucht die Meldung (noch) eine Frist? Ohne Pflicht oder mit Vermerk „nicht nötig“ nicht. */
+function dueShown(state: SickNoteCertificateState): boolean {
+  return state !== 'nicht_erforderlich' && state !== 'nicht_noetig';
+}
+
+function certificateBadge(note: SickNote) {
+  const state = certificateState(note);
+  const badge = <Badge tone={CERTIFICATE_TONES[state]}>{SICK_NOTE_CERTIFICATE_STATE_LABELS[state]}</Badge>;
+  if (state === 'nicht_erforderlich') {
+    return (
+      <Tooltip
+        content={
+          <>
+            <span className="hm-tooltip__title">Keine AU nötig</span>
+            <span className="hm-tooltip__line">
+              {note.requires_proof === 0
+                ? 'Art ohne Nachweispflicht'
+                : `Nachweis erst ab dem ${note.proof_from_day ?? DEFAULT_PROOF_FROM_DAY}. Krankheitstag der AU-Kette`}
+            </span>
+          </>
+        }
+      >
+        <span>{badge}</span>
+      </Tooltip>
+    );
+  }
+  if (state === 'vorliegend') {
+    return (
+      <Tooltip
+        content={
+          <>
+            <span className="hm-tooltip__title">Nachweis liegt vor, ohne Datei</span>
+            <span className="hm-tooltip__line">
+              eAU abgerufen oder Papier liegt vor
+              {note.received_date ? ` · eingegangen am ${formatDate(note.received_date)}` : ''}
+            </span>
+          </>
+        }
+      >
+        <span>{badge}</span>
+      </Tooltip>
+    );
+  }
+  return badge;
 }
 
 /** Hinterlegte AU-Bescheinigung herunterladen (signierte URL aus dem Backend-Storage). */
@@ -68,9 +136,17 @@ function CertificateDownloadButton({ note }: { note: SickNote }) {
 
 /** Bereits angefallene Fehltage; laufende Erkrankungen und überzogene Entgeltfortzahlung markieren. */
 /** Rang des AU-Status für die Sortierung: zuerst, was Arbeit macht. */
+const CERTIFICATE_RANK: Record<SickNoteCertificateState, number> = {
+  ueberfaellig: 0,
+  offen: 1,
+  verspaetet: 2,
+  eingereicht: 3,
+  vorliegend: 3,
+  nicht_noetig: 4,
+  nicht_erforderlich: 4,
+};
 function certificateRank(note: SickNote): number {
-  if (note.certificate_file_id) return note.received_date && note.received_date > note.certificate_due_date ? 2 : 3;
-  return note.certificate_due_date < todayIsoLocal() ? 0 : 1;
+  return CERTIFICATE_RANK[certificateState(note)];
 }
 
 const SICK_SORT = {
@@ -80,7 +156,7 @@ const SICK_SORT = {
   missed: (n: SickNote) => n.days_absent_so_far ?? 0,
   kind: (n: SickNote) => n.child_sick,
   certificate: (n: SickNote) => certificateRank(n),
-  due: (n: SickNote) => n.certificate_due_date,
+  due: (n: SickNote) => (dueShown(certificateState(n)) ? n.certificate_due_date : null),
 };
 const SICK_SORT_DEFAULT = { key: 'period', dir: 'desc' } as const;
 const sickTieBreak = (n: SickNote) => `${n.last_name} ${n.first_name}`;
@@ -210,7 +286,7 @@ export function SickNotesPage() {
                       <td>
                         <div className="row" style={{ justifyContent: 'flex-end' }}>
                           <button className="hm-btn hm-btn--sm hm-btn--secondary" onClick={() => setUploadFor(n)}>
-                            <Upload size={14} /> AU nachtragen
+                            <Upload size={14} /> Nachweis
                           </button>
                         </div>
                       </td>
@@ -284,7 +360,7 @@ export function SickNotesPage() {
                         </span>
                       </td>
                       <td>{certificateBadge(n)}</td>
-                      <td>{formatDate(n.certificate_due_date)}</td>
+                      <td>{dueShown(certificateState(n)) ? formatDate(n.certificate_due_date) : '—'}</td>
                       <td>
                         <div className="row" style={{ justifyContent: 'flex-end', gap: 4 }}>
                           <CertificateDownloadButton note={n} />
@@ -295,7 +371,7 @@ export function SickNotesPage() {
                           )}
                           {!n.certificate_file_id && (
                             <button className="hm-btn hm-btn--sm hm-btn--ghost" onClick={() => setUploadFor(n)}>
-                              <Upload size={14} /> AU nachtragen
+                              <Upload size={14} /> Nachweis
                             </button>
                           )}
                         </div>
@@ -487,41 +563,94 @@ function CreateSickNoteDialog({ open, onClose }: { open: boolean; onClose: () =>
   );
 }
 
+type CertificateMode = 'datei' | 'vorliegend' | 'nicht_noetig';
+
+/**
+ * Nachweis einer Krankmeldung: Bescheinigung hochladen, ohne Datei als
+ * vorliegend vermerken (eAU bei der Krankenkasse abgerufen, Papier liegt vor)
+ * oder als nicht nötig. Ein Vermerk lässt sich zurücknehmen.
+ */
 function UploadCertificateDialog({ note, onClose }: { note: SickNote | null; onClose: () => void }) {
   const toast = useToast();
   const qc = useQueryClient();
+  const [mode, setMode] = useState<CertificateMode>('datei');
   const [file, setFile] = useState<File | null>(null);
   const [receivedDate, setReceivedDate] = useState(todayIsoLocal());
+  // Der Upload läuft vor der Mutation; solange gilt der Dialog als beschäftigt,
+  // sonst lädt ein Doppelklick die Bescheinigung zweimal hoch.
+  const [uploading, setUploading] = useState(false);
+  useEffect(() => {
+    if (!note) return;
+    setMode(note.certificate_status ?? 'datei');
+    setFile(null);
+    setReceivedDate(note.received_date ?? todayIsoLocal());
+  }, [note]);
 
-  const save = useMutation({
-    mutationFn: async () => {
-      if (!note || !file) return;
-      const uploaded = await uploadFile(file);
-      return api.patch(`/api/absences/sick-notes/${note.id}`, {
-        certificate_file_id: uploaded.file.id,
-        received_date: receivedDate,
-      });
+  const patch = useMutation({
+    mutationFn: async (body: Record<string, unknown>) => {
+      if (!note) return;
+      return api.patch(`/api/absences/sick-notes/${note.id}`, body);
     },
-    onSuccess: () => {
+    onSuccess: (_d, body) => {
       qc.invalidateQueries({ queryKey: ['absences'] });
-      toast.success('AU-Bescheinigung hinterlegt');
-      setFile(null);
+      toast.success(
+        body.certificate_file_id
+          ? 'AU-Bescheinigung hinterlegt'
+          : body.certificate_status === null
+            ? 'Vermerk zurückgenommen'
+            : 'Nachweis vermerkt',
+      );
       onClose();
     },
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const busy = uploading || patch.isPending;
+  const save = async () => {
+    if (!note || busy) return;
+    if (mode === 'datei') {
+      if (!file) return;
+      setUploading(true);
+      try {
+        const uploaded = await uploadFile(file);
+        patch.mutate({ certificate_file_id: uploaded.file.id, received_date: receivedDate, certificate_status: null });
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : 'Upload fehlgeschlagen');
+      } finally {
+        setUploading(false);
+      }
+      return;
+    }
+    patch.mutate({
+      certificate_status: mode,
+      received_date: mode === 'vorliegend' ? receivedDate || null : null,
+    });
+  };
+
+  const state = note ? certificateState(note) : null;
+  const ready = mode === 'datei' ? !!file && !!receivedDate : mode === 'vorliegend' ? !!receivedDate : true;
+
   return (
     <Modal
-      title="AU-Bescheinigung nachtragen"
+      title="Nachweis der Krankmeldung"
       open={note !== null}
       onClose={onClose}
       footer={
         <>
+          {note?.certificate_status && (
+            <button
+              className="hm-btn hm-btn--ghost"
+              style={{ marginRight: 'auto' }}
+              disabled={busy}
+              onClick={() => patch.mutate({ certificate_status: null, received_date: null })}
+            >
+              Vermerk zurücknehmen
+            </button>
+          )}
           <button className="hm-btn hm-btn--secondary" onClick={onClose}>
             Abbrechen
           </button>
-          <button className="hm-btn hm-btn--primary" disabled={!file || !receivedDate || save.isPending} onClick={() => save.mutate()}>
+          <button className="hm-btn hm-btn--primary" disabled={!ready || busy} onClick={save}>
             Speichern
           </button>
         </>
@@ -530,15 +659,38 @@ function UploadCertificateDialog({ note, onClose }: { note: SickNote | null; onC
       {note && (
         <div className="stack" style={{ gap: 12 }}>
           <p style={{ color: 'var(--text-secondary)' }}>
-            {note.first_name} {note.last_name}, krank {formatDate(note.date_from)} – {formatDate(note.date_to)}. AU war
-            fällig am {formatDate(note.certificate_due_date)}.
+            {note.first_name} {note.last_name}, krank {formatDate(note.date_from)} bis {formatDate(note.date_to)}.{' '}
+            {state === 'nicht_erforderlich'
+              ? 'Für diese Krankmeldung verlangt die Art keine AU.'
+              : `AU fällig am ${formatDate(note.certificate_due_date)}.`}
           </p>
-          <Field label="Bescheinigung" required span2>
-            <FilePicker file={file} onFile={setFile} accept=".pdf,.jpg,.jpeg,.png" hint="PDF oder Bild" />
+          <Field label="Nachweis">
+            <Select className="hm-select" value={mode} onChange={(e) => setMode(e.target.value as CertificateMode)}>
+              <option value="datei">Bescheinigung hochladen</option>
+              <option value="vorliegend">Liegt vor, ohne Datei (eAU abgerufen oder Papier)</option>
+              <option value="nicht_noetig">Nicht nötig</option>
+            </Select>
           </Field>
-          <Field label="Eingangsdatum" required>
-            <input className="hm-input" type="date" value={receivedDate} onChange={(e) => setReceivedDate(e.target.value)} />
-          </Field>
+          {mode === 'datei' && (
+            <Field label="Bescheinigung" required span2>
+              <FilePicker file={file} onFile={setFile} accept=".pdf,.jpg,.jpeg,.png" hint="PDF oder Bild" />
+            </Field>
+          )}
+          {mode !== 'nicht_noetig' && (
+            <Field label="Eingangsdatum" required>
+              <input
+                className="hm-input"
+                type="date"
+                value={receivedDate}
+                onChange={(e) => setReceivedDate(e.target.value)}
+              />
+            </Field>
+          )}
+          {mode === 'nicht_noetig' && (
+            <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
+              Die Krankmeldung erscheint dann nicht mehr unter den fehlenden Bescheinigungen.
+            </p>
+          )}
         </div>
       )}
     </Modal>

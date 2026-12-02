@@ -287,8 +287,12 @@ export const meDocumentRoutes: FastifyPluginAsync = async (app) => {
     // file_id und Ablaufzeit, es steckt KEINE Nutzerprüfung in der Signatur.
     // Die URL ist damit praktisch ein Bearer-Token auf diese Datei.
     const row = getDb()
-      .prepare("SELECT file_id FROM documents WHERE id = ? AND employee_id = ? AND visibility = 'portal'")
-      .get([id, emp.id]) as { file_id: number } | undefined;
+      .prepare(
+        `SELECT d.file_id, f.original_name, f.mime_type
+         FROM documents d JOIN files f ON f.id = d.file_id
+         WHERE d.id = ? AND d.employee_id = ? AND d.visibility = 'portal'`,
+      )
+      .get([id, emp.id]) as { file_id: number; original_name: string; mime_type: string } | undefined;
     // Bewusst 404 statt 403: ein 403 würde verraten, dass es das fremde
     // (oder HR-interne) Dokument gibt.
     if (!row) throw notFound('Dokument nicht gefunden');
@@ -299,6 +303,7 @@ export const meDocumentRoutes: FastifyPluginAsync = async (app) => {
     // keine Auskunft an Dritte. (Die HR-Signaturroute /api/files/:id/sign
     // auditiert dagegen sehr wohl — dort greift jemand auf eine FREMDE
     // Personalakte zu, und das muss nachvollziehbar bleiben.)
-    return { url: signDownloadUrl(row.file_id) };
+    // Name und Typ für die Vorschau im Fenster (wie POST /api/files/:id/sign).
+    return { url: signDownloadUrl(row.file_id), original_name: row.original_name, mime_type: row.mime_type };
   });
 };

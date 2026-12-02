@@ -1158,6 +1158,44 @@ check(
   );
   const bulk = await app.inject({ method: 'POST', url: '/api/employees/bulk', headers: hr, payload: { ids: [empId], set: { weekly_hours: 30 } } });
   check('Leitungsebene: Massenbearbeitung ohne Recht → 403', bulk.statusCode === 403, bulk.json());
+  getDb()
+    .prepare("INSERT INTO employee_qualifications (employee_id, name) VALUES (?, 'Pilotenschein')")
+    .run(empId);
+  const qualsByHr = await app.inject({ method: 'GET', url: `/api/employees/${empId}/qualifications`, headers: hr });
+  const equipByHr = await app.inject({ method: 'GET', url: `/api/employees/${empId}/equipment`, headers: hr });
+  const qualsByChief = await app.inject({ method: 'GET', url: `/api/employees/${empId}/qualifications`, headers: chiefRead });
+  check(
+    'Leitungsebene: Qualifikationen und Arbeitsmittel ohne Recht → 403, mit Recht lesbar',
+    qualsByHr.statusCode === 403 && equipByHr.statusCode === 403 && qualsByChief.json().qualifications?.length === 1,
+    { hr: qualsByHr.statusCode, equip: equipByHr.statusCode, chief: qualsByChief.json() },
+  );
+  const qualIds = async (headers: Record<string, string>) =>
+    ((await app.inject({ method: 'GET', url: '/api/employees?qualification=Pilotenschein', headers })).json()
+      .employees as { id: number; qualifications: string | null }[]);
+  const hrQual = await qualIds(hr);
+  const chiefQual = await qualIds(chiefRead);
+  const hrRow = ((await app.inject({ method: 'GET', url: '/api/employees', headers: hr })).json().employees as {
+    id: number;
+    qualifications: string | null;
+  }[]).find((e) => e.id === empId);
+  check(
+    'Leitungsebene: Qualifikationsfilter und Spalte ohne Recht leer, mit Recht gefunden',
+    !hrQual.some((e) => e.id === empId) &&
+      chiefQual.some((e) => e.id === empId && e.qualifications === 'Pilotenschein') &&
+      hrRow?.qualifications === null,
+    { hrQual, chiefQual, hrRow },
+  );
+  const qualNames = async (headers: Record<string, string>) =>
+    (await app.inject({ method: 'GET', url: '/api/employees/qualification-names', headers })).json().names as {
+      name: string;
+      count: number;
+    }[];
+  check(
+    'Leitungsebene: Qualifikationsnamen ohne Recht ohne die der Leitungsperson',
+    !(await qualNames(hr)).some((n) => n.name === 'Pilotenschein') &&
+      (await qualNames(chiefRead)).some((n) => n.name === 'Pilotenschein' && n.count === 1),
+  );
+  getDb().prepare("DELETE FROM employee_qualifications WHERE employee_id = ? AND name = 'Pilotenschein'").run(empId);
 
   // Sortieren nach einem verborgenen Wert verraet ihn nicht: Ohne das Recht
   // steht die Person bei den leeren Werten, mit ihm an ihrem Platz.
@@ -2330,6 +2368,186 @@ check(
   } finally {
     getDb().prepare("UPDATE users SET admin_role_id = NULL WHERE email = 'admin@ohrganize.de'").run();
   }
+}
+
+// ---------- Qualifikationen, Arbeitsmittel, Vorschau, Dokument loeschen ----------
+{
+  const today = isoInDays(0);
+  const quinn = Number(
+    getDb()
+      .prepare(
+        `INSERT INTO employees (first_name, last_name, status, hire_date, annual_leave_days, employee_type, weekly_hours, exit_date)
+         VALUES ('Quinn', 'Qualle', 'aktiv', '2020-01-01', 28, 'vollzeit', 40, ?)`,
+      )
+      .run(isoInDays(10)).lastInsertRowid,
+  );
+  const call = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: Record<string, unknown>) =>
+    app.inject({ method, url, headers: auth, payload });
+
+  const proofId = await uploadFileId('ersthelfer.pdf', '%PDF-1.4 ersthelfer', 'application/pdf');
+  const created = await call('POST', `/api/employees/${quinn}/qualifications`, {
+    name: 'Ersthelfer', detail: 'DRK', acquired_on: '2025-01-10', valid_until: isoInDays(30), file_id: proofId, note: 'intern',
+  });
+  const qual = created.json().qualification;
+  check(
+    'Qualifikation anlegen mit Nachweis',
+    created.statusCode === 201 && qual.name === 'Ersthelfer' && qual.file_id === proofId && qual.file_name === 'ersthelfer.pdf',
+    created.json(),
+  );
+  const comma = await call('POST', `/api/employees/${quinn}/qualifications`, { name: 'Führerschein B, BE' });
+  check('Qualifikation mit Komma im Namen → 400', comma.statusCode === 400, comma.json());
+  const order = await call('POST', `/api/employees/${quinn}/qualifications`, {
+    name: 'Brandschutzhelfer', acquired_on: '2026-05-01', valid_until: '2026-04-01',
+  });
+  check('Qualifikation gueltig bis vor erworben → 400', order.statusCode === 400, order.json());
+  const expired = await call('POST', `/api/employees/${quinn}/qualifications`, { name: 'Brandschutzhelfer', valid_until: isoInDays(-1) });
+  check('Abgelaufene Qualifikation anlegen', expired.statusCode === 201, expired.json());
+
+  const listRow = async (query: string) =>
+    ((await call('GET', `/api/employees?${query}`)).json().employees as { id: number; qualifications: string | null }[]).find(
+      (e) => e.id === quinn,
+    );
+  check(
+    'Personalliste: Spalte nennt nur heute gueltige Qualifikationen, Filter trifft',
+    (await listRow('qualification=Ersthelfer'))?.qualifications === 'Ersthelfer' &&
+      (await listRow('qualification=Brandschutzhelfer')) === undefined,
+  );
+  const names = await call('GET', '/api/employees/qualification-names');
+  const nameCount = (n: string) =>
+    (names.json().names as { name: string; count: number }[]).find((x) => x.name === n)?.count;
+  check(
+    'Vergebene Qualifikationsnamen: Anzahl zaehlt nur heute gueltige, nur abgelaufene mit 0',
+    (nameCount('Ersthelfer') ?? 0) >= 1 && nameCount('Brandschutzhelfer') === 0,
+    names.json(),
+  );
+
+  // Nachweis ersetzen raeumt den alten auf, eine fremde Datei bleibt stehen.
+  const proof2 = await uploadFileId('ersthelfer-neu.pdf', '%PDF-1.4 neu', 'application/pdf');
+  const replaced = await call('PATCH', `/api/employees/${quinn}/qualifications/${qual.id}`, { file_id: proof2 });
+  check(
+    'Nachweis ersetzen entfernt den alten',
+    replaced.statusCode === 200 && replaced.json().qualification.file_id === proof2 && !fileExists(proofId),
+    replaced.json(),
+  );
+  const foreign = await call('PATCH', `/api/employees/${quinn}/qualifications/${qual.id}`, { file_id: 999999 });
+  check('Nachweis mit unbekannter Datei → 404', foreign.statusCode === 404, foreign.json());
+
+  // Arbeitsmittel: ausgegeben, eines zurueck; das Dashboard nennt den Austritt.
+  const laptop = await call('POST', `/api/employees/${quinn}/equipment`, {
+    kind: 'laptop', label: 'ThinkPad', identifier: 'PF1', issued_on: '2024-01-02',
+  });
+  const phone = await call('POST', `/api/employees/${quinn}/equipment`, { kind: 'firmenhandy', label: 'iPhone', issued_on: '2024-01-02' });
+  const badKind = await call('POST', `/api/employees/${quinn}/equipment`, { kind: 'raumschiff', label: 'X' });
+  check(
+    'Arbeitsmittel anlegen, unbekannte Art → 400',
+    laptop.statusCode === 201 && phone.statusCode === 201 && badKind.statusCode === 400,
+    { laptop: laptop.json(), badKind: badKind.json() },
+  );
+  const back = await call('PATCH', `/api/employees/${quinn}/equipment/${phone.json().equipment.id}`, { returned_on: today });
+  const backEarly = await call('PATCH', `/api/employees/${quinn}/equipment/${laptop.json().equipment.id}`, { returned_on: '2023-01-01' });
+  check(
+    'Rueckgabe vermerken, Rueckgabe vor Ausgabe → 400',
+    back.statusCode === 200 && back.json().equipment.returned_on === today && backEarly.statusCode === 400,
+    { back: back.json(), early: backEarly.json() },
+  );
+  const deadlines = (await call('GET', '/api/dashboard')).json().personnel_deadlines as {
+    id: number;
+    kind: string;
+    label?: string;
+    count?: number;
+  }[];
+  check(
+    'Dashboard: ablaufende Qualifikation und offenes Arbeitsmittel vor dem Austritt',
+    deadlines.some((d) => d.id === quinn && d.kind === 'qualifikation' && d.label === 'Ersthelfer') &&
+      deadlines.some((d) => d.id === quinn && d.kind === 'qualifikation' && d.label === 'Brandschutzhelfer') &&
+      deadlines.some((d) => d.id === quinn && d.kind === 'arbeitsmittel' && d.count === 1),
+    deadlines.filter((d) => d.id === quinn),
+  );
+  // Erneuert: Ein weiterer Eintrag derselben Art, der laenger gilt, loest den
+  // alten ab; das Dashboard nennt die alte Qualifikation nicht mehr.
+  const renewed = await call('POST', `/api/employees/${quinn}/qualifications`, {
+    name: 'Brandschutzhelfer', acquired_on: today, valid_until: isoInDays(1000),
+  });
+  const afterRenewal = (await call('GET', '/api/dashboard')).json().personnel_deadlines as { id: number; kind: string; label?: string }[];
+  check(
+    'Dashboard: erneuerte Qualifikation erscheint nicht mehr als abgelaufen',
+    renewed.statusCode === 201 &&
+      !afterRenewal.some((d) => d.id === quinn && d.kind === 'qualifikation' && d.label === 'Brandschutzhelfer') &&
+      afterRenewal.some((d) => d.id === quinn && d.kind === 'qualifikation' && d.label === 'Ersthelfer'),
+    afterRenewal.filter((d) => d.id === quinn),
+  );
+
+  // Vorschau: Signatur nennt Name und Typ; inline=1 nur fuer sichere Typen.
+  const sign = async (id: number) => (await call('POST', `/api/files/${id}/sign`)).json() as {
+    url: string;
+    original_name: string;
+    mime_type: string;
+  };
+  const fetchSigned = (url: string) => {
+    const u = new URL(url, 'http://127.0.0.1');
+    return app.inject({ method: 'GET', url: u.pathname + u.search });
+  };
+  const signedPdf = await sign(proof2);
+  const pdfInline = await fetchSigned(`${signedPdf.url}&inline=1`);
+  const pdfAttachment = await fetchSigned(signedPdf.url);
+  check(
+    'Vorschau: Signatur mit Name und Typ, PDF mit inline=1 inline, sonst Anhang',
+    signedPdf.original_name === 'ersthelfer-neu.pdf' &&
+      signedPdf.mime_type === 'application/pdf' &&
+      String(pdfInline.headers['content-disposition']).startsWith('inline;') &&
+      pdfInline.headers['content-type'] === 'application/pdf' &&
+      String(pdfAttachment.headers['content-disposition']).startsWith('attachment;'),
+    { inline: pdfInline.headers, attachment: pdfAttachment.headers['content-disposition'] },
+  );
+  const htmlId = await uploadFileId('seite.html', '<script>alert(1)</script>', 'text/html');
+  const htmlInline = await fetchSigned(`${(await sign(htmlId)).url}&inline=1`);
+  check(
+    'Vorschau: HTML bleibt auch mit inline=1 ein Anhang',
+    String(htmlInline.headers['content-disposition']).startsWith('attachment;'),
+    htmlInline.headers,
+  );
+  const textId = await uploadFileId('notiz.txt', 'Größe', 'text/plain');
+  const textInline = await fetchSigned(`${(await sign(textId)).url}&inline=1`);
+  check(
+    'Vorschau: Text inline mit UTF-8 als Zeichensatz',
+    String(textInline.headers['content-disposition']).startsWith('inline;') &&
+      textInline.headers['content-type'] === 'text/plain; charset=utf-8',
+    textInline.headers,
+  );
+
+  // Dokument loeschen (auch aus der Personalakte): Datei weg, Vorversion gilt wieder.
+  const docFile1 = await uploadFileId('vertrag-v1.pdf', '%PDF-1.4 v1', 'application/pdf');
+  const docFile2 = await uploadFileId('vertrag-v2.pdf', '%PDF-1.4 v2', 'application/pdf');
+  const v1 = (await call('POST', '/api/documents', { employee_id: quinn, file_id: docFile1, category: 'vertrag', title: 'Vertrag' })).json()
+    .document;
+  const v2 = (
+    await call('POST', '/api/documents', { employee_id: quinn, file_id: docFile2, category: 'vertrag', title: 'Vertrag', supersedes_id: v1.id })
+  ).json().document;
+  const delDoc = await call('DELETE', `/api/documents/${v2.id}`);
+  const current = (await call('GET', `/api/documents?employee_id=${quinn}`)).json().documents as { id: number }[];
+  check(
+    'Dokument loeschen entfernt die Datei, die Vorversion gilt wieder',
+    delDoc.statusCode === 204 && !fileExists(docFile2) && fileExists(docFile1) && current.some((d) => d.id === v1.id),
+    { status: delDoc.statusCode, current },
+  );
+
+  // Qualifikation loeschen raeumt den Nachweis auf; Person loeschen nimmt alles mit.
+  const delQual = await call('DELETE', `/api/employees/${quinn}/qualifications/${qual.id}`);
+  check('Qualifikation loeschen entfernt den Nachweis', delQual.statusCode === 204 && !fileExists(proof2));
+  const proof3 = await uploadFileId('stapler.pdf', '%PDF-1.4 stapler', 'application/pdf');
+  await call('POST', `/api/employees/${quinn}/qualifications`, { name: 'Gabelstaplerschein', file_id: proof3 });
+  const delQuinn = await call('DELETE', `/api/employees/${quinn}`);
+  const leftovers = getDb()
+    .prepare(
+      `SELECT (SELECT COUNT(*) FROM employee_qualifications WHERE employee_id = ?) +
+              (SELECT COUNT(*) FROM employee_equipment WHERE employee_id = ?) AS n`,
+    )
+    .get(quinn, quinn) as { n: number };
+  check(
+    'Person loeschen entfernt Qualifikationen samt Nachweis und Arbeitsmittel',
+    delQuinn.statusCode === 204 && leftovers.n === 0 && !fileExists(proof3),
+    { status: delQuinn.statusCode, leftovers, proof3: fileExists(proof3) },
+  );
 }
 
 // ---------- Auth-Pflicht ----------

@@ -89,6 +89,40 @@ check(
   p,
 );
 check('Profil: keine Bank-/Steuerdaten enthalten', !('iban' in p) && !('tax_id' in p) && !('social_security_number' in p), Object.keys(p));
+check('Profil: ohne Eintraege leere Qualifikationen und Arbeitsmittel', p.qualifications?.length === 0 && p.equipment?.length === 0, p);
+
+// Qualifikationen und Arbeitsmittel lesend: eigene, ohne Notiz und Nachweis;
+// Arbeitsmittel nur, solange sie bei der Person sind.
+{
+  const addQual = db.prepare(
+    'INSERT INTO employee_qualifications (employee_id, name, detail, valid_until, note) VALUES (?, ?, ?, ?, ?)',
+  );
+  addQual.run(1, 'Ersthelfer', 'DRK', '2027-05-01', 'Notiz nur fuer die HR');
+  addQual.run(2, 'Gabelstaplerschein', null, null, null);
+  const addEquip = db.prepare(
+    'INSERT INTO employee_equipment (employee_id, kind, label, identifier, issued_on, returned_on, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  );
+  addEquip.run(1, 'laptop', 'ThinkPad T14', 'PF1', '2024-01-02', null, 'Notiz nur fuer die HR');
+  addEquip.run(1, 'firmenhandy', 'Altes Handy', null, '2020-01-02', '2023-01-02', null);
+  addEquip.run(2, 'pkw', 'VW Golf', 'M-XY 1', '2024-01-02', null, null);
+  const withRecords = (await empGet('/api/me/profile')).json().profile;
+  check(
+    'Profil: eigene Qualifikation ohne Notiz, keine fremde',
+    withRecords.qualifications.length === 1 &&
+      withRecords.qualifications[0].name === 'Ersthelfer' &&
+      withRecords.qualifications[0].detail === 'DRK' &&
+      !hasKeyDeep(withRecords.qualifications, 'note') &&
+      !hasKeyDeep(withRecords.qualifications, 'file_id'),
+    withRecords.qualifications,
+  );
+  check(
+    'Profil: nur Arbeitsmittel, die heute bei der Person sind, ohne Notiz',
+    withRecords.equipment.length === 1 &&
+      withRecords.equipment[0].label === 'ThinkPad T14' &&
+      !hasKeyDeep(withRecords.equipment, 'note'),
+    withRecords.equipment,
+  );
+}
 
 // ---------------------------------------------------------------------- Arten ---
 const types = await empGet('/api/me/leave-types');
@@ -216,9 +250,15 @@ const sick = await empPost('/api/me/sick-notes', {
   date_to: '2026-06-03',
 });
 const s = sick.json().sick_note;
+// Regel der Art ab Werk: Nachweis ab dem 4. Tag; drei Tage brauchen keinen.
 check(
-  'Krankmeldung → 201, auto-genehmigt, AU-Frist 3. Kalendertag',
-  sick.statusCode === 201 && s.request_status === 'genehmigt' && s.certificate_due_date === '2026-06-03',
+  'Krankmeldung → 201, auto-genehmigt, drei Tage ohne Nachweis (Frist 4. Tag)',
+  sick.statusCode === 201 &&
+    s.request_status === 'genehmigt' &&
+    s.certificate_due_date === '2026-06-04' &&
+    s.certificate_required === false &&
+    s.certificate_state === 'nicht_erforderlich' &&
+    s.proof_from_day === 4,
   sick.json(),
 );
 check('Erstbescheinigung ohne Vorgaenger (follow_up_of_id null)', s.follow_up_of_id === null, s);
@@ -253,7 +293,14 @@ check(
   sickChild.json(),
 );
 const mySick = await empGet('/api/me/sick-notes');
-check('Eigene Krankmeldungen gelistet', mySick.json().sick_notes.some((n: { id: number }) => n.id === s.id));
+const myFirst = mySick.json().sick_notes.find((n: { id: number }) => n.id === s.id);
+// Mit der Folgebescheinigung umfasst die Kette fuenf Tage, jetzt ist der
+// Nachweis faellig (4. Tag der Kette) und laengst ueberfaellig.
+check(
+  'Eigene Krankmeldungen gelistet, Stand nach der Kette',
+  myFirst?.certificate_required === true && myFirst?.certificate_state === 'ueberfaellig',
+  myFirst,
+);
 const adminSick = await app.inject({ method: 'GET', url: '/api/absences/sick-notes/missing', headers: adminAuth });
 check(
   'HR sieht fehlende AU-Bescheinigung aus dem Portal',
@@ -592,6 +639,11 @@ check(
   ownDownload.statusCode === 200 &&
     typeof ownDownload.json().url === 'string' &&
     ownDownload.headers['cache-control'] === 'no-store',
+  ownDownload.json(),
+);
+check(
+  'Download-Signatur nennt Name und Typ fuer die Vorschau',
+  ownDownload.json().mime_type === 'application/pdf' && typeof ownDownload.json().original_name === 'string',
   ownDownload.json(),
 );
 const foreignDownload = await empPost(`/api/me/documents/${benDocId}/download`);
