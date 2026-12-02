@@ -60,14 +60,23 @@
   align-items: center;
   justify-content: center;
 }
-.titlebar__wordmark {
-  font-size: 0.8125rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: rgb(244 247 252 / 0.72);
+/* Bildmarke plus heller Schriftzug (Assets der Website, Footer auf dunklem
+   Grund). Beide gleich hoch wie auf der Website; 22 px lassen in der 40 px
+   hohen Leiste oben und unten Luft, die Leiste wächst nicht. */
+.titlebar__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  opacity: 0.94;
 }
-.titlebar__wordmark span {
-  color: #7fb3ec;
+.titlebar__brand img {
+  display: block;
+  height: 22px;
+  width: auto;
+  -webkit-user-drag: none;
+}
+.titlebar__mark {
+  width: 22px;
 }
 .titlebar__spacer {
   width: 10px;

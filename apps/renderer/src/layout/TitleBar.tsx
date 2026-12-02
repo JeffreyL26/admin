@@ -8,6 +8,7 @@ import { VARIANT } from '@variant-manifest';
 import { IS_ELECTRON } from '../api/client';
 import { Modal } from '../components/Modal';
 import logo from '../assets/logo.png';
+import wordmark from '../assets/logo-wordmark-hell.png';
 import { Tooltip } from '../components/Tooltip';
 import { openDocs } from '../lib/docs';
 
@@ -92,8 +93,12 @@ export function TitleBar() {
       </div>
 
       <div className="titlebar__drag">
-        <span className="titlebar__wordmark">
-          o<span>HR</span>ganize
+        {/* Bildmarke und heller Schriftzug wie im Footer der Website (dunkler
+            Grund); draggable={false}, sonst zöge ein Griff aufs Bild das Bild
+            statt das Fenster. */}
+        <span className="titlebar__brand">
+          <img className="titlebar__mark" src={logo} alt="" draggable={false} />
+          <img className="titlebar__wordmark" src={wordmark} alt="oHRganize" draggable={false} />
         </span>
       </div>
 
