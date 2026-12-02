@@ -348,7 +348,9 @@ export const absencesMigrations: Migration[] = [
     // Sonntag ihrer Woche ist ein Arbeitstag des Betriebs und haelt die Frist
     // des Nachweises (withSickNoteCertificate); eine spaeter geaenderte Woche
     // ordnet abgeschlossene Meldungen nicht um. Bestand: die Woche, die die
-    // Person beim Update hat (so wurde bisher gerechnet).
+    // Person beim Update hat; die beim Anlegen ist nicht mehr bekannt. Nur
+    // Meldungen ohne festgehaltene Woche (beim Update alle), eine neue
+    // Meldung traegt immer die Zahl der Tage.
     name: '214_sick_note_work_week',
     sql: `
       ALTER TABLE sick_notes ADD COLUMN work_weekdays TEXT;
@@ -359,7 +361,8 @@ export const absencesMigrations: Migration[] = [
                          WHERE r.id = sick_notes.absence_request_id),
         work_days_per_week = (SELECT e.work_days_per_week FROM absence_requests r
                               JOIN employees e ON e.id = r.employee_id
-                              WHERE r.id = sick_notes.absence_request_id);
+                              WHERE r.id = sick_notes.absence_request_id)
+      WHERE work_weekdays IS NULL AND work_days_per_week IS NULL;
     `,
   },
 ];
