@@ -1899,10 +1899,11 @@ Oeffnungstage des Betriebs, die oHRganize nicht kennt.
 Art (Migration 211), Land und Region (212) und Arbeitswoche (214) stehen an
 der Meldung, weil Frist und Stand sonst rueckwirkend umspraengen: Aus einer
 verspaeteten Bescheinigung wuerde eine rechtzeitige, aus einer kurzen
-Meldung ohne Pflicht eine ueberfaellige. Den Bestand vor 1.2.0 fuellen 213
-(Ort aus dem Standort) und 214 (Woche aus der Akte) mit dem Stand beim
-Update, denn der beim Anlegen ist nicht mehr bekannt; ohne Standort rechnet
-eine alte Meldung weiter mit dem heutigen Ort. Die Regel der Art folgt
+Meldung ohne Pflicht eine ueberfaellige. Den Bestand vor 1.2.0 fuellen 211
+(Regel der Art), 213 (Ort aus dem Standort) und 214 (Woche aus der Akte)
+mit dem Stand beim Update, denn der beim Anlegen ist nicht mehr bekannt;
+ohne Standort (oder ohne Land oder Region am Standort) rechnet eine alte
+Meldung weiter mit dem heutigen Ort. Die Regel der Art folgt
 Meldungen, die heute noch laufen (`followSickNoteRule`, auch einer, die
 durch ein spaeteres Ende wieder laeuft): Eine Aenderung der Art ist eine
 Entscheidung der Firma fuer laufende Faelle.
