@@ -199,6 +199,9 @@ Versionsabschnitt entsteht erst mit `scripts/release.mjs` (Tag, Manifest).
   oder "nicht noetig" vermerken. Krankmeldungsliste, fehlende Nachweise,
   Dashboard und Portal folgen der Regel; bestehende Krankmeldungen werden
   danach neu eingeordnet.
+- **Geaendert:** Die Titelleiste zeigt den hellen Schriftzug der Website mit
+  Bogen ueber dem HR statt des Textes (gleich hoch wie bisher, in allen vier
+  Themes).
 
 ### Gehaltsuebersicht, Zusatz zum Status, mehrere Staatsangehoerigkeiten (16.11.2026)
 - **Neu:** Die Gehaltsuebersicht filtert nach Aktiv, Ausgeschieden oder Alle
