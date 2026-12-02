@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, Download, FileClock, FilePlus2, FileText, Network, Pencil, Plus, Trash2, Users,
+  AlertTriangle, ArrowLeft, Download, FileClock, FilePlus2, FileSearch, FileText, Network, Pencil, Plus, Trash2, Users,
 } from 'lucide-react';
 import {
   CONTRACT_STATE_LABELS,
@@ -19,6 +19,7 @@ import {
   contractNoteFor,
   contractState,
   entitlementFrozenNote,
+  filePreviewType,
   formatDate,
   probationText,
   todayIsoLocal,
@@ -33,6 +34,7 @@ import { ApiRequestError, api, downloadFile } from '../../api/client';
 import { Avatar, Badge, Card, EmptyState, PageHeader, Spinner, Tabs, type BadgeTone } from '../../components/ui';
 import { LongAbsenceBadge } from '../../components/LongAbsenceBadge';
 import { ConfirmDialog } from '../../components/Modal';
+import { FilePreviewModal, fileSignPath, type FilePreviewTarget } from '../../components/FilePreview';
 import { Tooltip } from '../../components/Tooltip';
 import { useToast } from '../../components/Toast';
 import { useContracts, useDocuments, useEmployee, usePhotoUrl, type DocumentRow, type EmployeeRow } from './api';
@@ -51,6 +53,7 @@ import {
 import { ContractModal } from './ContractModal';
 import { DocumentUploadModal } from './DocumentUploadModal';
 import { EmployeeAbsenceTab, EmployeeCompensationTab } from './CrossModuleTabs';
+import { EquipmentTab, QualificationsTab } from './RecordTabs';
 import { TYPE_TONES } from './EmployeeListPage';
 import { backToState, useBackTo } from '../../lib/backTo';
 
@@ -60,6 +63,8 @@ const ALL_DETAIL_TABS: { key: string; label: string; area?: AdminArea }[] = [
   { key: 'stammdaten', label: 'Stammdaten' },
   { key: 'vertrag', label: 'Vertrag' },
   { key: 'dokumente', label: 'Dokumente' },
+  { key: 'qualifikationen', label: 'Qualifikationen' },
+  { key: 'arbeitsmittel', label: 'Arbeitsmittel' },
   { key: 'organisation', label: 'Organisation' },
   { key: 'abwesenheit', label: 'Abwesenheit', area: 'abwesenheit' },
   { key: 'verguetung', label: 'Vergütung', area: 'verguetung' },
@@ -149,6 +154,8 @@ export function EmployeeDetailPage() {
         {tab === 'stammdaten' && <MasterDataTab key={e.id} employee={e} contracts={contracts} />}
         {tab === 'vertrag' && <ContractsTab employeeId={employeeId} employee={e} />}
         {tab === 'dokumente' && <DocumentsTab employeeId={employeeId} />}
+        {tab === 'qualifikationen' && <QualificationsTab employeeId={employeeId} />}
+        {tab === 'arbeitsmittel' && <EquipmentTab employeeId={employeeId} employee={e} />}
         {tab === 'organisation' && <OrgTab employee={e} reportingLine={data.reporting_line} />}
         {tab === 'abwesenheit' && <EmployeeAbsenceTab employeeId={employeeId} />}
         {tab === 'verguetung' && (
@@ -433,6 +440,7 @@ function ContractsTab({ employeeId, employee }: { employeeId: number; employee: 
   const { data: contracts, isLoading } = useContracts(employeeId);
   const [modalOpen, setModalOpen] = useState(false);
   const [correct, setCorrect] = useState<ContractDto | null>(null);
+  const [preview, setPreview] = useState<FilePreviewTarget | null>(null);
   const today = todayIsoLocal();
 
   if (isLoading) return <Spinner center />;
@@ -523,9 +531,26 @@ function ContractsTab({ employeeId, employee }: { employeeId: number; employee: 
               </div>
               <div className="row">
                 {c.document_file_id && (
+                  <Tooltip content={<span className="hm-tooltip__title">Vertragsdokument ansehen</span>}>
+                    <button
+                      className="hm-btn hm-btn--ghost hm-btn--sm"
+                      aria-label="Vertragsdokument ansehen"
+                      onClick={() =>
+                        setPreview({
+                          signPath: fileSignPath(c.document_file_id!),
+                          title: `Vertrag ab ${formatDate(c.valid_from)}`,
+                        })
+                      }
+                    >
+                      <FileSearch size={15} />
+                    </button>
+                  </Tooltip>
+                )}
+                {c.document_file_id && (
                   <Tooltip content={<span className="hm-tooltip__title">Vertragsdokument herunterladen</span>}>
                     <button
                       className="hm-btn hm-btn--ghost hm-btn--sm"
+                      aria-label="Vertragsdokument herunterladen"
                       onClick={() => downloadFile(c.document_file_id!)}
                     >
                       <Download size={15} />
@@ -556,6 +581,7 @@ function ContractsTab({ employeeId, employee }: { employeeId: number; employee: 
         correct={correct}
         employee={employee}
       />
+      <FilePreviewModal target={preview} onClose={() => setPreview(null)} />
     </Card>
   );
 }
@@ -577,6 +603,20 @@ function DocumentsTab({ employeeId }: { employeeId: number }) {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [newVersionOf, setNewVersionOf] = useState<DocumentRow | null>(null);
   const [editing, setEditing] = useState<DocumentRow | null>(null);
+  const [preview, setPreview] = useState<FilePreviewTarget | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<DocumentRow | null>(null);
+  const qc = useQueryClient();
+  const toast = useToast();
+  // Wie in der zentralen Ablage (DocumentsPage): DELETE /api/documents/:id
+  // entfernt mit dem Eintrag auch die Datei, sofern nichts anderes auf sie zeigt.
+  const remove = useMutation({
+    mutationFn: (id: number) => api.delete(`/api/documents/${id}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['documents'] });
+      toast.success('Dokument gelöscht');
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
 
   if (isLoading) return <Spinner center />;
 
@@ -619,7 +659,17 @@ function DocumentsTab({ employeeId }: { employeeId: number }) {
               {documents!.map((d) => (
                 <tr key={d.id} style={{ opacity: d.is_superseded ? 0.55 : 1 }}>
                   <td>
-                    <div style={{ fontWeight: 600 }}>{d.title}</div>
+                    {filePreviewType(d.mime_type) ? (
+                      <button
+                        type="button"
+                        className="hm-title-button"
+                        onClick={() => setPreview({ signPath: fileSignPath(d.file_id), title: d.title })}
+                      >
+                        {d.title}
+                      </button>
+                    ) : (
+                      <div style={{ fontWeight: 600 }}>{d.title}</div>
+                    )}
                     <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
                       {d.original_name}
                       {d.note ? ` · ${d.note}` : ''}
@@ -642,6 +692,17 @@ function DocumentsTab({ employeeId }: { employeeId: number }) {
                   <td>
                     <div className="row" style={{ justifyContent: 'flex-end' }}>
                       <VisibilityToggle doc={d} />
+                      {filePreviewType(d.mime_type) && (
+                        <Tooltip content="Ansehen">
+                          <button
+                            className="hm-btn hm-btn--ghost hm-btn--sm hm-btn--icon"
+                            aria-label="Ansehen"
+                            onClick={() => setPreview({ signPath: fileSignPath(d.file_id), title: d.title })}
+                          >
+                            <FileSearch size={15} />
+                          </button>
+                        </Tooltip>
+                      )}
                       <Tooltip content="Herunterladen">
                         <button
                           className="hm-btn hm-btn--ghost hm-btn--sm hm-btn--icon"
@@ -674,6 +735,15 @@ function DocumentsTab({ employeeId }: { employeeId: number }) {
                           </button>
                         </Tooltip>
                       )}
+                      <Tooltip content="Löschen">
+                        <button
+                          className="hm-btn hm-btn--ghost hm-btn--sm hm-btn--icon"
+                          aria-label="Löschen"
+                          onClick={() => setConfirmDelete(d)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </Tooltip>
                     </div>
                   </td>
                 </tr>
@@ -689,6 +759,16 @@ function DocumentsTab({ employeeId }: { employeeId: number }) {
         supersedes={newVersionOf}
       />
       <DocumentEditModal doc={editing} onClose={() => setEditing(null)} />
+      <FilePreviewModal target={preview} onClose={() => setPreview(null)} />
+      <ConfirmDialog
+        open={confirmDelete !== null}
+        title="Dokument löschen?"
+        message={`„${confirmDelete?.title ?? ''}“${
+          confirmDelete?.is_superseded ? ` (Version ${confirmDelete.version})` : ''
+        } wird mit seiner Datei aus der Personalakte gelöscht. Das lässt sich nicht rückgängig machen.`}
+        onConfirm={() => confirmDelete && remove.mutate(confirmDelete.id)}
+        onClose={() => setConfirmDelete(null)}
+      />
     </Card>
   );
 }

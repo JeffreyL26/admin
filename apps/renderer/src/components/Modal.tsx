@@ -27,6 +27,7 @@ export function Modal({
   children,
   footer,
   wide,
+  large,
 }: {
   title: React.ReactNode;
   open: boolean;
@@ -34,6 +35,8 @@ export function Modal({
   children: React.ReactNode;
   footer?: React.ReactNode;
   wide?: boolean;
+  /** Fast fensterfüllend, der Inhalt füllt die Höhe (Dateivorschau). */
+  large?: boolean;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   // Identifiziert diese Instanz im Schichten-Stapel; stabil über Renders,
@@ -107,7 +110,7 @@ export function Modal({
     <div className="hm-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
         ref={dialogRef}
-        className={`hm-modal${wide ? ' hm-modal--wide' : ''}`}
+        className={`hm-modal${wide ? ' hm-modal--wide' : ''}${large ? ' hm-modal--large' : ''}`}
         role="dialog"
         aria-modal="true"
         tabIndex={-1}

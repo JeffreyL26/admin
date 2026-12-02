@@ -252,6 +252,13 @@ function TaskLines({ tasks, empty }: { tasks: DashboardTask[]; empty: string }) 
   );
 }
 
+/** Nachweis der heute Kranken (CurrentSick.certificate), angehängt an den Zeitraum. */
+const CURRENT_SICK_CERTIFICATE_TEXT: Record<'da' | 'fehlt' | 'keiner', string> = {
+  da: ', AU liegt vor',
+  fehlt: ', AU noch nicht da',
+  keiner: ', keine AU nötig',
+};
+
 const fmtRange = (from: string, to: string, today: string) =>
   from === to ? shortDate(from, today) : `${shortDate(from, today)} bis ${shortDate(to, today)}`;
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -427,7 +434,7 @@ function SickBody({ model }: { model: DashboardModel }) {
             <div className="hm-db-abs__main">
               <span className="hm-db-abs__name">{c.name}{c.childSick ? <small> · Kind krank</small> : null}</span>
               <span className="hm-db-note">
-                {formatRangeInText(c.from, c.to, model.today)}{c.hasCertificate ? ', AU liegt vor' : ', AU noch nicht da'}
+                {formatRangeInText(c.from, c.to, model.today)}{CURRENT_SICK_CERTIFICATE_TEXT[c.certificate]}
               </span>
               {/* Kind krank laeuft ueber Kinderkrankengeld, nicht ueber die Entgeltfortzahlung. */}
               {c.childSick ? (

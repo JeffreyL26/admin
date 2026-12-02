@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   DOCUMENT_CATEGORY_LABELS,
+  filePreviewType,
   type DocumentSource,
   type MeDocument,
 } from '@ohrganize/shared';
@@ -8,6 +9,7 @@ import { ApiRequestError } from '../api/client';
 import {
   PORTAL_UPLOAD_CATEGORIES,
   useDocumentDownload,
+  useDocumentPreview,
   useMyDocuments,
   useUploadDocument,
   type PortalUploadCategory,
@@ -450,9 +452,13 @@ function UploadCard() {
 function DocumentRow({ doc, today }: { doc: MeDocument; today: string }) {
   const toast = useToast();
   const download = useDocumentDownload();
+  const preview = useDocumentPreview();
   // Die signierte URL gilt nur wenige Minuten — sie wird deshalb bei jedem
   // Klick neu geholt und nirgends zwischengespeichert.
-  const busy = download.isPending;
+  const busy = download.isPending || preview.isPending;
+  const previewable = filePreviewType(doc.mime_type) !== null;
+  const onError = (err: Error) =>
+    toast.error(err instanceof ApiRequestError ? err.message : 'Die Datei konnte nicht geöffnet werden.');
 
   return (
     <tr>
@@ -487,7 +493,19 @@ function DocumentRow({ doc, today }: { doc: MeDocument; today: string }) {
         <span style={{ color: 'var(--text-muted)' }}> · {formatSize(doc.size_bytes)}</span>
       </td>
       <td className="num">{doc.version}</td>
-      <td style={{ textAlign: 'right' }}>
+      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+        {previewable && (
+          <button
+            type="button"
+            className="pt-btn pt-btn--quiet pt-btn--sm"
+            disabled={busy}
+            aria-label={`${doc.title} ansehen`}
+            onClick={() => preview.mutate(doc.id, { onError })}
+            style={{ marginRight: 6 }}
+          >
+            Ansehen
+          </button>
+        )}
         <button
           type="button"
           className="pt-btn pt-btn--secondary pt-btn--sm"
@@ -505,7 +523,7 @@ function DocumentRow({ doc, today }: { doc: MeDocument; today: string }) {
           }
         >
           <IconDownload size={15} />
-          {busy ? 'Wird geladen …' : 'Herunterladen'}
+          {download.isPending ? 'Wird geladen …' : 'Herunterladen'}
         </button>
       </td>
     </tr>

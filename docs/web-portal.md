@@ -115,18 +115,18 @@ Berechtigungsprüfung** sind damit in HR-Erfassung und Portal identisch):
 
 | Route | Datei | Zweck |
 |---|---|---|
-| `GET /api/me/profile` | `routes.ts` | Eigene Stammdaten (ohne Bank-/Steuerdaten) |
+| `GET /api/me/profile` | `routes.ts` | Eigene Stammdaten (ohne Bank-/Steuerdaten), dazu Qualifikationen und Arbeitsmittel lesend |
 | `GET /api/me/leave-types` | `routes.ts` | Beantragbare Arten — gefiltert über `allowedTypeIdsFor` |
 | `GET/POST /api/me/leave-requests` | `routes.ts` | Eigene Anträge lesen/stellen |
 | `POST /api/me/leave-requests/:id/cancel` | `routes.ts` | Eigenen offenen Antrag zurückziehen |
 | `GET /api/me/leave-balance` | `routes.ts` | Eigener Urlaubssaldo |
 | `GET /api/me/leave-preview` | `routes.ts` | Live-Vorschau der gezählten Tage |
-| `GET/POST /api/me/sick-notes` | `routes.ts` | Krankmeldungen (AU-Frist = 3. Kalendertag) |
+| `GET/POST /api/me/sick-notes` | `routes.ts` | Krankmeldungen (AU-Frist und Stand nach der Regel der Art, `withSickNoteCertificate`) |
 | `GET /api/me/salary` · `/salary/history` · `/bonuses` · `/freelancer` | `salaryRoutes.ts` | Eigene Vergütung |
 | `GET /api/me/org-chart` | `orgRoutes.ts` | Personen-Organigramm (`buildOrgChart()`, projiziert auf Name, Titel, Zuordnung, Foto) |
 | `GET /api/me/org-tree` | `orgRoutes.ts` | Abteilungsbaum (`buildOrgTree()`), Abteilungsfilter des Kalenders |
 | `GET /api/me/calendar?year=&month=` | `calendarRoutes.ts` | Firmenweite Abwesenheiten |
-| `GET/POST /api/me/documents` · `POST /api/me/documents/:id/download` | `documentRoutes.ts` | Eigene Dokumente |
+| `GET/POST /api/me/documents` · `POST /api/me/documents/:id/download` | `documentRoutes.ts` | Eigene Dokumente; "Ansehen" öffnet PDF, Bild oder Text in einem neuen Tab (`openFilePreview`, `inline=1`) |
 | `GET /api/me/announcements` · `POST /api/me/announcements/:id/ack` · `POST …/:id/attachments/:fileId/sign` | `communicationRoutes.ts` | Aktive Ankündigungen an die Person (Zielgruppe wie in der HR aufgelöst), Lesebestätigung, Anhang beim Klick signieren; nur mit Modul `communication` |
 | `GET /api/me/surveys[/:id]` · `POST /api/me/surveys/:id/responses` | `communicationRoutes.ts` | Laufende Umfragen an die Person, Fragen, anonyme Teilnahme (409 bei zweiter Teilnahme) |
 | `GET /api/me/development` | `performanceRoutes.ts` | Eigene Ziele, Trainings, Gespräche mit Maßnahmen, Skills (keine Vorgesetztenbewertung, keine HR-Notizen); nur mit Modul `performance` |

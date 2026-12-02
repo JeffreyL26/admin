@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import type { SickNote } from '@ohrganize/shared';
+import { DEFAULT_PROOF_FROM_DAY, type SickNote } from '@ohrganize/shared';
 import { useCreateSickNote, useMySickNotes } from '../api/hooks';
 import { useAuth } from '../auth/AuthContext';
 import { Card, EmptyState, Field, LoadError, SkeletonRows } from '../components/ui';
@@ -7,11 +7,53 @@ import { useToast } from '../components/Toast';
 import { formatDate, formatRange, todayIso } from '../lib/format';
 import { apiErrorMessage, PORTAL_READ_ONLY_NOTICE } from '../lib/license';
 
+/**
+ * Stand der AU aus Sicht der Person. Der Server rechnet ihn nach der Regel
+ * der Art (certificate_state): Eine kurze Krankmeldung braucht oft keine AU,
+ * und die Personalabteilung kann eine eAU ohne Datei als vorliegend vermerken.
+ */
 function certificateState(note: SickNote): { label: string; tone: string } {
-  if (note.received_date) return { label: `AU eingegangen am ${formatDate(note.received_date)}`, tone: 'success' };
-  if (note.certificate_due_date < todayIso())
-    return { label: `AU überfällig (Frist ${formatDate(note.certificate_due_date)})`, tone: 'danger' };
-  return { label: `AU einreichen bis ${formatDate(note.certificate_due_date)}`, tone: 'warning' };
+  const received = note.received_date ? ` am ${formatDate(note.received_date)}` : '';
+  switch (note.certificate_state) {
+    case 'eingereicht':
+    case 'verspaetet':
+      return { label: `AU eingegangen${received}`, tone: 'success' };
+    case 'vorliegend':
+      return { label: `AU liegt vor${received}`, tone: 'success' };
+    case 'nicht_noetig':
+    case 'nicht_erforderlich':
+      return { label: 'Keine AU nötig', tone: 'neutral' };
+    case 'ueberfaellig':
+      return { label: `AU überfällig (Frist ${formatDate(note.certificate_due_date)})`, tone: 'danger' };
+    case 'offen':
+      return { label: `AU einreichen bis ${formatDate(note.certificate_due_date)}`, tone: 'warning' };
+    default:
+      // Ältere Server ohne certificate_state.
+      if (note.received_date) return { label: `AU eingegangen${received}`, tone: 'success' };
+      if (note.certificate_due_date < todayIso())
+        return { label: `AU überfällig (Frist ${formatDate(note.certificate_due_date)})`, tone: 'danger' };
+      return { label: `AU einreichen bis ${formatDate(note.certificate_due_date)}`, tone: 'warning' };
+  }
+}
+
+/** Hinweis nach dem Absenden: ob und bis wann die AU nötig ist. */
+function ConfirmationHint({ note }: { note: SickNote }) {
+  if (note.certificate_required === false) {
+    const fromDay = note.proof_from_day ?? DEFAULT_PROOF_FROM_DAY;
+    return (
+      <p className="pt-alert pt-alert--info" style={{ marginTop: 14 }}>
+        {note.requires_proof === 0
+          ? 'Für diese Krankmeldung brauchen Sie keine ärztliche Bescheinigung.'
+          : `Eine ärztliche Bescheinigung brauchen Sie erst ab dem ${fromDay}. Krankheitstag. Dauert Ihre Krankheit länger, reichen Sie sie bis zum ${formatDate(note.certificate_due_date)} bei Ihrer Personalabteilung ein.`}
+      </p>
+    );
+  }
+  return (
+    <p className="pt-alert pt-alert--info" style={{ marginTop: 14 }}>
+      Bitte reichen Sie die ärztliche Bescheinigung bis zum <strong>{formatDate(note.certificate_due_date)}</strong>{' '}
+      bei Ihrer Personalabteilung ein.
+    </p>
+  );
 }
 
 export function SickNotePage() {
@@ -58,8 +100,8 @@ export function SickNotePage() {
             sichtbar — mehr passiert technisch nicht. */}
         <p className="portal-subtitle">
           Melden Sie sich hier krank, sobald Sie ausfallen. Ihre Meldung wird sofort erfasst und ist
-          damit für die Personalabteilung sichtbar. Reichen Sie die ärztliche Bescheinigung bei Ihrer
-          Personalabteilung ein.
+          damit für die Personalabteilung sichtbar. Ob und bis wann Sie eine ärztliche Bescheinigung
+          einreichen, steht nach dem Absenden hier.
         </p>
       </header>
 
@@ -71,11 +113,7 @@ export function SickNotePage() {
               <strong>{formatRange(confirmation.date_from ?? dateFrom, confirmation.date_to ?? dateTo)}</strong>{' '}
               ist erfasst.
             </p>
-            <p className="pt-alert pt-alert--info" style={{ marginTop: 14 }}>
-              Bitte reichen Sie die ärztliche Bescheinigung bis zum{' '}
-              <strong>{formatDate(confirmation.certificate_due_date)}</strong> bei Ihrer
-              Personalabteilung ein.
-            </p>
+            <ConfirmationHint note={confirmation} />
             <div className="row" style={{ marginTop: 18 }}>
               <button type="button" className="pt-btn pt-btn--secondary" onClick={() => setConfirmation(null)}>
                 Weitere Krankmeldung erfassen

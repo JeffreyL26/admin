@@ -95,6 +95,8 @@ export interface EmployeeFilters {
   department_id: number[];
   team_id: number[];
   location_id: number[];
+  /** Heute gültige Qualifikation mit einem dieser Namen. */
+  qualification: string[];
   sort: EmployeeSortField;
   dir: 'asc' | 'desc';
 }
@@ -108,6 +110,7 @@ export const EMPTY_FILTERS: EmployeeFilters = {
   department_id: [],
   team_id: [],
   location_id: [],
+  qualification: [],
   sort: 'last_name',
   dir: 'asc',
 };
@@ -126,10 +129,20 @@ export function filtersToQuery(f: EmployeeFilters): string {
   list('department_id', f.department_id);
   list('team_id', f.team_id);
   list('location_id', f.location_id);
+  list('qualification', f.qualification);
   if (f.sort !== 'last_name') p.set('sort', f.sort);
   if (f.dir !== 'asc') p.set('dir', f.dir);
   const s = p.toString();
   return s ? `?${s}` : '';
+}
+
+/** Vergebene Qualifikationen als Filterwerte (Namen und Anzahl, aus dem Bestand). */
+export function useQualificationNames() {
+  return useQuery({
+    queryKey: ['employees', 'qualification-names'],
+    queryFn: () => api.get<{ names: { name: string; count: number }[] }>('/api/employees/qualification-names'),
+    select: (d) => d.names,
+  });
 }
 
 /** Vorhandene Titel als Filterwerte (aus dem Bestand, nicht gepflegt). */

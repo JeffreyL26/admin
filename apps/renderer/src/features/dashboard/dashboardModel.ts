@@ -239,10 +239,29 @@ export interface CurrentSick {
   from: string;
   to: string;
   childSick: boolean;
-  hasCertificate: boolean;
+  /** Nachweis: liegt vor, fehlt noch, oder keiner nötig (Regel der Art, Vermerk der HR). */
+  certificate: 'da' | 'fehlt' | 'keiner';
   /** Kalendertage der AU-Kette bis heute (Entgeltfortzahlung, 42 Tage). */
   payUsed: number;
   exceeded: boolean;
+}
+
+/** Nachweis einer laufenden Krankmeldung für die Heute-Liste (Stand vom Server). */
+function certificateOf(n: SickNote): CurrentSick['certificate'] {
+  switch (n.certificate_state) {
+    case 'eingereicht':
+    case 'verspaetet':
+    case 'vorliegend':
+      return 'da';
+    case 'nicht_noetig':
+    case 'nicht_erforderlich':
+      return 'keiner';
+    case 'offen':
+    case 'ueberfaellig':
+      return 'fehlt';
+    default:
+      return n.certificate_file_id !== null ? 'da' : 'fehlt';
+  }
 }
 
 export interface DashboardAnnouncement {
@@ -697,8 +716,8 @@ export function useDashboardModel({ needsPlan = true }: { needsPlan?: boolean } 
       .map((n) => ({
         key: `cs-${n.id}`, employeeId: n.employee_id ?? 0, name: nameOf(n.first_name, n.last_name),
         from: n.date_from ?? today, to: n.date_to ?? today, childSick: n.child_sick === 1,
-        // Wie die Liste fehlender AU (sick-notes/missing): massgeblich ist die hochgeladene Bescheinigung.
-        hasCertificate: n.certificate_file_id !== null,
+        // Stand vom Server (certificate_state, Regel der Art); ältere Antworten: die hochgeladene Datei.
+        certificate: certificateOf(n),
         payUsed: n.sick_pay_days_used ?? 0, exceeded: Boolean(n.sick_pay_exceeded),
       }));
     const toAbsence = (a: TodayRow): TodayAbsence => ({

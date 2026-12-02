@@ -1,5 +1,6 @@
 // Typen des Mitarbeitenden-Self-Service (Web-Portal, /api/me/*).
 
+import type { MeEquipment, MeQualification } from './qualifications.js';
 import type {
   BonusKind,
   BonusStatus,
@@ -74,6 +75,10 @@ export interface MeProfile {
   nationality: string | null;
   /** Weitere Staatsangehörigkeiten "TR,US" (nationality.ts). */
   further_nationalities: string | null;
+  /** Eigene Qualifikationen, lesend (ohne Notiz und Nachweis). */
+  qualifications: MeQualification[];
+  /** Arbeitsmittel, die heute bei der Person sind, lesend (ohne Notiz). */
+  equipment: MeEquipment[];
   residence_permit: string | null;
   residence_permit_until: string | null;
   highest_degree: string | null;

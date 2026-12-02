@@ -24,6 +24,8 @@ import {
   schedulePreview,
   seamlessPredecessorSickNoteId,
   type AbsenceTypeRow,
+  type SickNoteCertificateRow,
+  withSickNoteCertificate,
 } from '../absences/service.js';
 import { assertReasonableSpan, requireEmployee } from './lib.js';
 import { meCalendarRoutes } from './calendarRoutes.js';
@@ -62,12 +64,16 @@ const MY_REQUEST_SELECT = `
   LEFT JOIN users u ON u.id = r.decided_by_user_id
   LEFT JOIN users c ON c.id = r.created_by_user_id`;
 
+// Mit der Regel der Art, daraus rechnet withSickNoteCertificate Frist und
+// Stand des Nachweises (wie die HR-Liste).
 const MY_SICK_SELECT = `
-  SELECT s.id, s.absence_request_id, s.certificate_file_id, s.certificate_due_date,
+  SELECT s.id, s.absence_request_id, s.certificate_file_id, s.certificate_status, s.certificate_due_date,
          s.received_date, s.follow_up_of_id, s.child_sick, s.created_at,
-         r.date_from, r.date_to, r.days_counted, r.status AS request_status, r.closure_covered
+         r.employee_id, r.date_from, r.date_to, r.days_counted, r.status AS request_status, r.closure_covered,
+         t.requires_proof, t.proof_from_day
   FROM sick_notes s
-  JOIN absence_requests r ON r.id = s.absence_request_id`;
+  JOIN absence_requests r ON r.id = s.absence_request_id
+  JOIN absence_types t ON t.id = r.type_id`;
 
 export const meModule: FastifyPluginAsync = async (app) => {
   const db = () => getDb();
@@ -109,8 +115,23 @@ export const meModule: FastifyPluginAsync = async (app) => {
          LEFT JOIN employees m ON m.id = e.manager_id
          WHERE e.id = ?`,
       )
-      .get(emp.id);
-    return { profile };
+      .get(emp.id) as Record<string, unknown> | undefined;
+    // Lesend: eigene Qualifikationen und die Arbeitsmittel, die heute bei der
+    // Person sind; ohne Notizen der HR und ohne Nachweisdatei.
+    const qualifications = db()
+      .prepare(
+        `SELECT name, detail, acquired_on, valid_until FROM employee_qualifications
+         WHERE employee_id = ? ORDER BY name COLLATE NOCASE, valid_until`,
+      )
+      .all(emp.id);
+    const equipment = db()
+      .prepare(
+        `SELECT kind, label, identifier, issued_on FROM employee_equipment
+         WHERE employee_id = ? AND (returned_on IS NULL OR returned_on > date('now', 'localtime'))
+         ORDER BY issued_on IS NULL, issued_on DESC, id DESC`,
+      )
+      .all(emp.id);
+    return { profile: profile ? { ...profile, qualifications, equipment } : profile };
   });
 
   // ------------------------------------------------------- Abwesenheitsarten ---
@@ -256,8 +277,8 @@ export const meModule: FastifyPluginAsync = async (app) => {
         `${MY_SICK_SELECT} WHERE r.employee_id = ? AND r.status != 'storniert'
          ORDER BY r.date_from DESC, s.id DESC`,
       )
-      .all(emp.id);
-    return { sick_notes: sickNotes };
+      .all(emp.id) as SickNoteCertificateRow[];
+    return { sick_notes: withSickNoteCertificate(sickNotes) };
   });
 
   app.post('/api/me/sick-notes', async (req, reply) => {
@@ -309,6 +330,7 @@ export const meModule: FastifyPluginAsync = async (app) => {
       return { id };
     });
     reply.status(201);
-    return { sick_note: db().prepare(`${MY_SICK_SELECT} WHERE s.id = ?`).get(sickNoteId.id) };
+    const row = db().prepare(`${MY_SICK_SELECT} WHERE s.id = ?`).get(sickNoteId.id) as SickNoteCertificateRow;
+    return { sick_note: withSickNoteCertificate([row])[0] };
   });
 };

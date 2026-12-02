@@ -60,14 +60,15 @@
   align-items: center;
   justify-content: center;
 }
+/* Heller Schriftzug mit Bogen (Asset der Website, Footer auf dunklem Grund).
+   22 px lassen in der 40 px hohen Leiste oben und unten Luft, die Leiste
+   wächst nicht. */
 .titlebar__wordmark {
-  font-size: 0.8125rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: rgb(244 247 252 / 0.72);
-}
-.titlebar__wordmark span {
-  color: #7fb3ec;
+  display: block;
+  height: 22px;
+  width: auto;
+  opacity: 0.94;
+  -webkit-user-drag: none;
 }
 .titlebar__spacer {
   width: 10px;

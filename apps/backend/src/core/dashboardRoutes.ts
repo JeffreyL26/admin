@@ -3,6 +3,8 @@ import {
   ADMIN_AREAS,
   PROBATION_NOTICE_DAYS,
   RESIDENCE_PERMIT_WARN_DAYS,
+  QUALIFICATION_WARN_DAYS,
+  EQUIPMENT_RETURN_NOTICE_DAYS,
   birthdayMonthDays,
   permits,
   type AdminArea,
@@ -65,26 +67,61 @@ export async function dashboardRoutes(app: FastifyInstance): Promise<void> {
     let personnel_deadlines: unknown[] | undefined;
     if (mayPersonal) {
       // Fristen der Personalakte: Probezeitende der aktuellen Vertragsversion
-      // in den naechsten PROBATION_NOTICE_DAYS Tagen und Aufenthaltstitel, die
-      // in RESIDENCE_PERMIT_WARN_DAYS ablaufen oder schon abgelaufen sind.
+      // in den naechsten PROBATION_NOTICE_DAYS Tagen, Aufenthaltstitel und
+      // Qualifikationen, die in RESIDENCE_PERMIT_WARN_DAYS bzw.
+      // QUALIFICATION_WARN_DAYS ablaufen oder schon abgelaufen sind, und ein
+      // Austritt in EQUIPMENT_RETURN_NOTICE_DAYS (oder vorbei) mit noch nicht
+      // zurueckgegebenen Arbeitsmitteln (auch bei Ausgeschiedenen, bis alles
+      // zurueck ist).
       const probationUntil = addDaysIso(today, PROBATION_NOTICE_DAYS);
       const permitUntil = addDaysIso(today, RESIDENCE_PERMIT_WARN_DAYS);
+      const qualificationUntil = addDaysIso(today, QUALIFICATION_WARN_DAYS);
+      const exitUntil = addDaysIso(today, EQUIPMENT_RETURN_NOTICE_DAYS);
       personnel_deadlines = db
         .prepare(
-          `SELECT e.id, e.first_name, e.last_name, 'probezeit' AS kind, c.probation_end AS date
+          `SELECT e.id, e.first_name, e.last_name, 'probezeit' AS kind, c.probation_end AS date,
+                  NULL AS label, NULL AS item_id, NULL AS count
            FROM contracts c
            JOIN employees e ON e.id = c.employee_id
            WHERE e.status = 'aktiv' AND c.probation_end IS NOT NULL AND (e.executive = 0 OR ? = 1)
              AND c.probation_end >= ? AND c.probation_end <= ?
              AND c.valid_from <= ? AND (c.valid_to IS NULL OR c.valid_to >= ?)
            UNION ALL
-           SELECT id, first_name, last_name, 'aufenthaltstitel' AS kind, residence_permit_until AS date
+           SELECT id, first_name, last_name, 'aufenthaltstitel' AS kind, residence_permit_until AS date,
+                  NULL AS label, NULL AS item_id, NULL AS count
            FROM employees
            WHERE status = 'aktiv' AND residence_permit_until IS NOT NULL AND residence_permit_until <= ?
              AND (executive = 0 OR ? = 1)
+           UNION ALL
+           SELECT e.id, e.first_name, e.last_name, 'qualifikation' AS kind, q.valid_until AS date,
+                  q.name AS label, q.id AS item_id, NULL AS count
+           FROM employee_qualifications q
+           JOIN employees e ON e.id = q.employee_id
+           WHERE e.status = 'aktiv' AND q.valid_until IS NOT NULL AND q.valid_until <= ?
+             AND (e.executive = 0 OR ? = 1)
+             -- Erneuert: Ein weiterer Eintrag derselben Art, der laenger oder
+             -- unbefristet gilt, loest den alten ab.
+             AND NOT EXISTS (
+               SELECT 1 FROM employee_qualifications q2
+               WHERE q2.employee_id = q.employee_id AND q2.id != q.id AND q2.name = q.name COLLATE NOCASE
+                 AND (q2.valid_until IS NULL OR q2.valid_until > q.valid_until))
+           UNION ALL
+           SELECT e.id, e.first_name, e.last_name, 'arbeitsmittel' AS kind, e.exit_date AS date,
+                  NULL AS label, NULL AS item_id, COUNT(*) AS count
+           FROM employee_equipment x
+           JOIN employees e ON e.id = x.employee_id
+           WHERE e.exit_date IS NOT NULL AND e.exit_date <= ?
+             AND (x.returned_on IS NULL OR x.returned_on > ?)
+             AND (e.executive = 0 OR ? = 1)
+           GROUP BY e.id
            ORDER BY date, last_name, first_name`,
         )
-        .all([executiveOk, today, probationUntil, today, today, permitUntil, executiveOk]);
+        .all([
+          executiveOk, today, probationUntil, today, today,
+          permitUntil, executiveOk,
+          qualificationUntil, executiveOk,
+          exitUntil, today, executiveOk,
+        ]);
 
       byDepartment = db
         .prepare(

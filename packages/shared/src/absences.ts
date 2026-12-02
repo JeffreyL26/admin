@@ -56,6 +56,13 @@ export interface AbsenceType {
    */
   long_absence_hint: number;
   /**
+   * Nur Kategorie 'krankheit' mit Nachweispflicht (`requires_proof`): Ab diesem
+   * Krankheitstag der AU-Kette verlangt die Art den Nachweis
+   * (sickNoteCertificateDue). Leer heißt die gesetzliche Vorgabe
+   * DEFAULT_PROOF_FROM_DAY. Migration 210_sick_note_certificate_rule.
+   */
+  proof_from_day: number | null;
+  /**
    * Angereichert in der HR-Liste (GET /api/absences/types): Rollen-Allowlist
    * und Personenregeln zur Anzeige. Leere Rollenliste ⇒ alle Rollen dürfen
    * (die Liste filtert nicht). Feldnamen wie im Backend (absences/routes.ts).
@@ -169,7 +176,21 @@ export interface SickNote {
   id: number;
   absence_request_id: number;
   certificate_file_id: number | null;
+  /**
+   * Wirksame Frist für den Nachweis. In den Antworten der API gerechnet
+   * (sickNoteCertificateDue nach der Regel der Art und der AU-Kette), nicht
+   * der gespeicherte Erstwert der Spalte.
+   */
   certificate_due_date: string;
+  /** Vermerk ohne Datei: 'vorliegend' (eAU oder Papier liegt vor) oder 'nicht_noetig'. */
+  certificate_status: SickNoteCertificateStatus | null;
+  /** Verlangt die Art für diese Meldung einen Nachweis (Dauer der AU-Kette)? Gerechnet. */
+  certificate_required?: boolean;
+  /** Stand des Nachweises (sickNoteCertificateState). Gerechnet. */
+  certificate_state?: SickNoteCertificateState;
+  /** Regel der Art (absence_types), mitgeliefert für Hinweistexte. */
+  requires_proof?: number;
+  proof_from_day?: number | null;
   received_date: string | null;
   follow_up_of_id: number | null;
   child_sick: number;
@@ -194,6 +215,81 @@ export interface SickNote {
 
 /** Entgeltfortzahlung im Krankheitsfall: 6 Wochen = 42 Kalendertage. */
 export const SICK_PAY_LIMIT_DAYS = 42;
+
+/**
+ * Ab diesem Krankheitstag verlangt eine Art mit Nachweispflicht die AU, wenn
+ * an der Art nichts anderes steht: § 5 Abs. 1 EFZG verlangt sie, wenn die
+ * Arbeitsunfähigkeit länger als drei Kalendertage dauert, also ab dem
+ * vierten. Der Arbeitgeber darf sie früher verlangen (Feld an der Art).
+ */
+export const DEFAULT_PROOF_FROM_DAY = 4;
+
+/** Vermerk der HR an einer Krankmeldung ohne hochgeladene Datei. */
+export const SICK_NOTE_CERTIFICATE_STATUSES = ['vorliegend', 'nicht_noetig'] as const;
+export type SickNoteCertificateStatus = (typeof SICK_NOTE_CERTIFICATE_STATUSES)[number];
+
+/** Stand des Nachweises einer Krankmeldung (sickNoteCertificateState). */
+export type SickNoteCertificateState =
+  | 'eingereicht'
+  | 'verspaetet'
+  | 'vorliegend'
+  | 'nicht_noetig'
+  | 'nicht_erforderlich'
+  | 'offen'
+  | 'ueberfaellig';
+
+export const SICK_NOTE_CERTIFICATE_STATE_LABELS: Record<SickNoteCertificateState, string> = {
+  eingereicht: 'eingereicht',
+  verspaetet: 'verspätet eingereicht',
+  vorliegend: 'liegt vor',
+  nicht_noetig: 'nicht nötig',
+  nicht_erforderlich: 'nicht erforderlich',
+  offen: 'offen',
+  ueberfaellig: 'überfällig',
+};
+
+/**
+ * Nachweispflicht einer Krankmeldung nach der Regel ihrer Art: erforderlich,
+ * wenn die Art einen Nachweis verlangt (`requires_proof`) und die AU-Kette
+ * (sickChainSpans; ohne Kette die Meldung selbst) mindestens bis zum Tag
+ * `proof_from_day` reicht. Fällig am ersten Tag, ab dem er verlangt ist,
+ * frühestens am ersten Tag der Meldung selbst (eine Folgebescheinigung
+ * braucht ihren Nachweis ab ihrem Beginn). Eine einzige Regel für
+ * HR-Liste, fehlende Nachweise, Dashboard und Portal.
+ */
+export function sickNoteCertificateDue(
+  note: { date_from: string },
+  chain: { from: string; to: string },
+  type: { requires_proof: number; proof_from_day: number | null },
+): { required: boolean; due: string } {
+  const fromDay = Math.max(1, type.proof_from_day ?? DEFAULT_PROOF_FROM_DAY);
+  const required = type.requires_proof === 1 && daysBetweenIso(chain.from, chain.to) + 1 >= fromDay;
+  const firstDue = addDaysIso(chain.from, fromDay - 1);
+  return { required, due: firstDue > note.date_from ? firstDue : note.date_from };
+}
+
+/**
+ * Stand des Nachweises am Tag `today`: eine Datei zählt als eingereicht
+ * (verspätet, wenn sie nach der Frist einging, obwohl er verlangt war), ein
+ * Vermerk der HR ohne Datei als „liegt vor“ oder „nicht nötig“; ohne beides
+ * entscheidet die Regel der Art (offen, überfällig oder nicht erforderlich).
+ */
+export function sickNoteCertificateState(
+  note: {
+    certificate_file_id: number | null;
+    certificate_status: SickNoteCertificateStatus | null;
+    received_date: string | null;
+  },
+  rule: { required: boolean; due: string },
+  today: string,
+): SickNoteCertificateState {
+  const late = rule.required && note.received_date !== null && note.received_date > rule.due;
+  if (note.certificate_file_id !== null) return late ? 'verspaetet' : 'eingereicht';
+  if (note.certificate_status === 'vorliegend') return late ? 'verspaetet' : 'vorliegend';
+  if (note.certificate_status === 'nicht_noetig') return 'nicht_noetig';
+  if (!rule.required) return 'nicht_erforderlich';
+  return rule.due < today ? 'ueberfaellig' : 'offen';
+}
 
 /** Glied einer AU-Kette: Erst- oder Folgebescheinigung (follow_up_of_id). */
 export interface SickChainNote {
@@ -353,6 +449,33 @@ export function longAbsenceFor(
 /** Text des Zusatzes: „Elternzeit bis 31.03.2027“ bzw. „Langzeitkrank seit 01.09.2026“. */
 export function longAbsenceText(a: LongAbsence): string {
   return a.kind === 'krankheit' ? `${a.label} seit ${formatDate(a.since)}` : `${a.label} bis ${formatDate(a.until)}`;
+}
+
+/**
+ * Felder des Nachweises einer Krankmeldung, wie die API sie liefert: wirksame
+ * Frist (`certificate_due_date`), Pflicht und Stand nach der Regel der Art
+ * (`requires_proof`, `proof_from_day`) und der AU-Kette (`chain`, ohne Kette
+ * die Meldung selbst). HR-Liste, fehlende Nachweise und Portal rechnen so.
+ */
+export function sickNoteCertificate(
+  note: {
+    date_from: string;
+    date_to: string;
+    certificate_file_id: number | null;
+    certificate_status: SickNoteCertificateStatus | null;
+    received_date: string | null;
+    requires_proof: number;
+    proof_from_day: number | null;
+  },
+  chain: { from: string; to: string } | undefined,
+  today: string,
+): { certificate_due_date: string; certificate_required: boolean; certificate_state: SickNoteCertificateState } {
+  const rule = sickNoteCertificateDue(note, chain ?? { from: note.date_from, to: note.date_to }, note);
+  return {
+    certificate_due_date: rule.due,
+    certificate_required: rule.required,
+    certificate_state: sickNoteCertificateState(note, rule, today),
+  };
 }
 
 export interface CompanyClosure {

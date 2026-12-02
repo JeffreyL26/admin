@@ -137,7 +137,7 @@ export const WIDGET_DEFS: Record<DashboardWidgetKey, DashboardWidgetDef> = {
   'personnel-deadlines': {
     key: 'personnel-deadlines', title: 'Fristen der Personalakte', icon: CalendarClock, accent: '--org-2',
     area: 'personal', adminArea: 'personal', size: 'half',
-    description: 'Endende Probezeiten und ablaufende Aufenthaltstitel',
+    description: 'Probezeiten, Aufenthaltstitel, Qualifikationen und Rückgabe von Arbeitsmitteln',
   },
   'department-chart': {
     key: 'department-chart', title: 'Mitarbeitende je Abteilung', icon: Building2, accent: '--org-3', area: 'personal',

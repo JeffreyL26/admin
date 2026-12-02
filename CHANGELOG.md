@@ -163,6 +163,43 @@ Alles seit 1.0.0. Die Version bleibt 1.0.0, bis der erste Kunde betreut ist;
 die datierten Unterabschnitte sind Arbeitsstaende, kein Release. Ein
 Versionsabschnitt entsteht erst mit `scripts/release.mjs` (Tag, Manifest).
 
+### Qualifikationen, Arbeitsmittel, Vorschau im Fenster, AU-Regel (02.12.2026)
+- **Neu:** Tab "Qualifikationen" in der Personalakte: Art (etwa
+  Fuehrerschein, Ersthelfer; Vorschlaege und schon vergebene Namen),
+  Genaueres (Klassen, Aussteller), erworben am, gueltig bis, Nachweis als
+  Datei und Notiz (Migration `122_employee_qualifications`). Ablaufende
+  (90 Tage vorher) und abgelaufene sind markiert, das Dashboard-Widget
+  "Fristen der Personalakte" nennt sie. Die Personalliste hat die Spalte
+  "Qualifikationen" (waehlbar unter "Spalten") und einen Filter danach;
+  beide zaehlen nur heute gueltige.
+- **Neu:** Tab "Arbeitsmittel": Firmenhandy, Laptop, Tablet, Dienstwagen,
+  Schluessel, Zugangskarte, Werkzeug oder Sonstiges mit Bezeichnung, Kennung
+  (Seriennummer, IMEI, Kennzeichen), ausgegeben und zurueckgegeben am
+  (Migration `123_employee_equipment`). Steht ein Austritt an, nennen Akte
+  und Dashboard (ab 30 Tage vorher) die noch nicht zurueckgegebenen. Der
+  geldwerte Vorteil eines Dienstwagens bleibt eine Komponente unter
+  Verguetung.
+- **Neu:** Im Portal zeigt das Profil Qualifikationen und Arbeitsmittel nur
+  lesend (ohne Notizen und Nachweise; Arbeitsmittel, solange sie bei der
+  Person sind).
+- **Neu:** Vertraege und Dokumente lassen sich ansehen, ohne sie
+  herunterzuladen: In der Desktop-App oeffnet ein Klick auf den Titel oder
+  das Lupensymbol ein grosses Fenster (PDF, Bilder, Text), im Portal oeffnet
+  "Ansehen" die Datei in einem neuen Tab. Andere Dateien (Word, Excel)
+  bleiben zum Herunterladen. Nachweise von Qualifikationen ebenso.
+- **Neu:** Dokumente lassen sich direkt in der Personalakte loeschen, samt
+  Datei wie in der Dokumentenverwaltung; war es die aktuelle Version, gilt
+  die vorige wieder.
+- **Neu:** AU-Nachweis nach der Regel der Art (Migration
+  `210_sick_note_certificate_rule`): Die Art Krankheit fragt "Nachweis ab
+  dem 4. Krankheitstag" (gesetzliche Vorgabe nach Paragraf 5 EFZG, je Art
+  aenderbar). Kuerzere Krankmeldungen brauchen keinen Nachweis und gelten
+  nicht als ueberfaellig; die Frist ist dieser Tag der AU-Kette. Die
+  Personalabteilung kann einen Nachweis ohne Datei als "liegt vor" (eAU)
+  oder "nicht noetig" vermerken. Krankmeldungsliste, fehlende Nachweise,
+  Dashboard und Portal folgen der Regel; bestehende Krankmeldungen werden
+  danach neu eingeordnet.
+
 ### Gehaltsuebersicht, Zusatz zum Status, mehrere Staatsangehoerigkeiten (16.11.2026)
 - **Neu:** Die Gehaltsuebersicht filtert nach Aktiv, Ausgeschieden oder Alle
   (Vorgabe Aktiv, je Geraet gemerkt); die Reiter nennen die Zahl.

@@ -271,4 +271,21 @@ export const absencesMigrations: Migration[] = [
       for (const type of types) if (!HOME_OFFICE_NAME_209.test(type.name)) flag.run(type.id);
     },
   },
+  {
+    // Nachweispflicht der Krankmeldungen nach der Regel der Art (shared
+    // sickNoteCertificateDue): ab welchem Krankheitstag der AU-Kette eine Art
+    // mit Nachweispflicht die AU verlangt (gesetzlich ab dem vierten, § 5 EFZG;
+    // der Arbeitgeber darf frueher). Bisher verlangte jede Krankmeldung die AU
+    // am dritten Tag, auch nach einem einzigen Krankheitstag. Dazu ein Vermerk
+    // der HR ohne Datei: 'vorliegend' (eAU abgerufen oder Papier liegt vor)
+    // oder 'nicht_noetig'. certificate_due_date bleibt als Erstwert stehen,
+    // die API rechnet die wirksame Frist.
+    name: '210_sick_note_certificate_rule',
+    sql: `
+      ALTER TABLE absence_types ADD COLUMN proof_from_day INTEGER;
+      UPDATE absence_types SET proof_from_day = 4 WHERE category = 'krankheit';
+      ALTER TABLE sick_notes ADD COLUMN certificate_status TEXT
+        CHECK (certificate_status IS NULL OR certificate_status IN ('vorliegend', 'nicht_noetig'));
+    `,
+  },
 ];

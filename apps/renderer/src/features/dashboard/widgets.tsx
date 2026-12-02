@@ -5,6 +5,7 @@ import {
 } from 'recharts';
 import {
   formatDate, personnelDeadlineText, todayIsoLocal, FEEDBACK_MEETING_KIND_LABELS, INTERVIEW_KIND_LABELS,
+  type PersonnelDeadline,
 } from '@ohrganize/shared';
 import { useLeaderStatus, useLeadershipReport } from '../leadership/api';
 import { useAuth } from '../../auth/AuthContext';
@@ -336,26 +337,40 @@ export function LicenseWidget() {
   );
 }
 
-/** Probezeitende und Aufenthaltstitel; ein Klick öffnet die Akte (Vertrag bzw. Stammdaten). */
+/** Tab der Akte, den ein Klick auf eine Frist öffnet, und die Zeile darunter. */
+const DEADLINE_TARGETS: Record<PersonnelDeadline['kind'], { tab: string | null; meta: string }> = {
+  probezeit: { tab: 'vertrag', meta: 'Probezeit' },
+  aufenthaltstitel: { tab: null, meta: 'Aufenthaltstitel' },
+  qualifikation: { tab: 'qualifikationen', meta: 'Qualifikation' },
+  arbeitsmittel: { tab: 'arbeitsmittel', meta: 'Rückgabe der Arbeitsmittel' },
+};
+
+/**
+ * Probezeitende, Aufenthaltstitel, ablaufende Qualifikationen und offene
+ * Arbeitsmittel beim Austritt; ein Klick öffnet die Akte im passenden Tab.
+ */
 export function PersonnelDeadlinesWidget({ data }: { data: DashboardData }) {
   if (!data.personnel_deadlines) return <Restricted />;
   if (data.personnel_deadlines.length === 0) {
-    return <Empty text="In den nächsten acht Wochen endet keine Probezeit, kein Aufenthaltstitel läuft bald ab." />;
+    return <Empty text="Keine Probezeit endet bald, kein Aufenthaltstitel und keine Qualifikation läuft ab." />;
   }
   const today = todayIsoLocal();
   return (
     <div className="hm-dash-list">
-      {data.personnel_deadlines.map((d) => (
-        <Row
-          key={`${d.kind}-${d.id}`}
-          to={`/personal/mitarbeitende/${d.id}${d.kind === 'probezeit' ? '?tab=vertrag' : ''}`}
-          avatar={initials(d.first_name, d.last_name)}
-          title={personnelDeadlineText(d, today)}
-          meta={d.kind === 'probezeit' ? 'Probezeit' : 'Aufenthaltstitel'}
-          chip={shortDate(d.date)}
-          chipMuted={d.kind === 'probezeit'}
-        />
-      ))}
+      {data.personnel_deadlines.map((d) => {
+        const target = DEADLINE_TARGETS[d.kind];
+        return (
+          <Row
+            key={`${d.kind}-${d.id}-${d.item_id ?? ''}`}
+            to={`/personal/mitarbeitende/${d.id}${target.tab ? `?tab=${target.tab}` : ''}`}
+            avatar={initials(d.first_name, d.last_name)}
+            title={personnelDeadlineText(d, today)}
+            meta={target.meta}
+            chip={shortDate(d.date)}
+            chipMuted={d.kind === 'probezeit'}
+          />
+        );
+      })}
     </div>
   );
 }

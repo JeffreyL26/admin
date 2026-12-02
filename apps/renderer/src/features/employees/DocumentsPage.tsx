@@ -1,15 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Download, FilePlus2, FolderOpen, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, Download, FilePlus2, FileSearch, FolderOpen, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import {
   DOCUMENT_CATEGORY_LABELS,
+  filePreviewType,
   formatDate,
   type DocumentSource,
 } from '@ohrganize/shared';
 import { api, downloadFile } from '../../api/client';
 import { Badge, Card, EmptyState, PageHeader, Spinner } from '../../components/ui';
 import { ConfirmDialog } from '../../components/Modal';
+import { FilePreviewModal, fileSignPath, type FilePreviewTarget } from '../../components/FilePreview';
 import { Tooltip } from '../../components/Tooltip';
 import { useToast } from '../../components/Toast';
 import {
@@ -62,6 +64,7 @@ export function DocumentsPage() {
   const [newVersionOf, setNewVersionOf] = useState<DocumentRow | null>(null);
   const [editing, setEditing] = useState<DocumentRow | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<DocumentRow | null>(null);
+  const [preview, setPreview] = useState<FilePreviewTarget | null>(null);
 
   // Geblättert: Die Ablage lud früher alle Dokumente am Stück. Ein Absprung
   // zurück aus der Personalakte (?dokument=<id>) landet auf dessen Seite.
@@ -247,7 +250,17 @@ export function DocumentsPage() {
                     style={{ opacity: d.is_superseded ? 0.55 : 1 }}
                   >
                     <td>
-                      <div style={{ fontWeight: 600 }}>{d.title}</div>
+                      {filePreviewType(d.mime_type) ? (
+                        <button
+                          type="button"
+                          className="hm-title-button"
+                          onClick={() => setPreview({ signPath: fileSignPath(d.file_id), title: d.title })}
+                        >
+                          {d.title}
+                        </button>
+                      ) : (
+                        <div style={{ fontWeight: 600 }}>{d.title}</div>
+                      )}
                       <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
                         {d.original_name}
                         {d.note ? ` · ${d.note}` : ''}
@@ -271,6 +284,17 @@ export function DocumentsPage() {
                     <td>
                       <div className="row" style={{ justifyContent: 'flex-end' }}>
                         <VisibilityToggle doc={d} />
+                        {filePreviewType(d.mime_type) && (
+                          <Tooltip content="Ansehen">
+                            <button
+                              className="hm-btn hm-btn--ghost hm-btn--sm hm-btn--icon"
+                              aria-label="Ansehen"
+                              onClick={() => setPreview({ signPath: fileSignPath(d.file_id), title: d.title })}
+                            >
+                              <FileSearch size={15} />
+                            </button>
+                          </Tooltip>
+                        )}
                         <Tooltip content="Herunterladen">
                           <button
                             className="hm-btn hm-btn--ghost hm-btn--sm hm-btn--icon"
@@ -334,6 +358,7 @@ export function DocumentsPage() {
 
       <DocumentUploadModal open={uploadOpen} onClose={() => setUploadOpen(false)} supersedes={newVersionOf} />
       <DocumentEditModal doc={editing} onClose={() => setEditing(null)} />
+      <FilePreviewModal target={preview} onClose={() => setPreview(null)} />
       <ConfirmDialog
         open={confirmDelete !== null}
         title="Dokument löschen?"

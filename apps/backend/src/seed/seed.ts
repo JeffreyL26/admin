@@ -395,6 +395,34 @@ inTransaction(() => {
   doc(OPS1, 'zertifikat', 'Kubernetes CKA', '2026-06-30'); // bereits abgelaufen
   doc(null, 'sonstiges', 'Betriebsvereinbarung Mobiles Arbeiten');
 
+  // ============== Qualifikationen und Arbeitsmittel (Personalakte) ==============
+  // Eine ablaufende und eine abgelaufene Qualifikation fuer das Widget
+  // "Fristen der Personalakte", dazu Arbeitsmittel eines Praktikanten, der
+  // schon ausgeschieden ist und den Laptop noch hat.
+  const qual = (emp: number, name: string, detail: string | null, acquired: string | null, until: string | null, withProof = false) =>
+    insert('employee_qualifications', {
+      employee_id: emp, name, detail, acquired_on: acquired, valid_until: until,
+      file_id: withProof ? demoFile(`Nachweis_${name}.txt`, `oHRganize Demo-Nachweis\n${name}${detail ? ` (${detail})` : ''}`) : null,
+    });
+  qual(DEV1, 'Führerschein', 'B, BE', '2012-04-18', null, true);
+  qual(DEV1, 'Ersthelfer', 'DRK', '2025-01-20', '2027-01-20', true);
+  qual(TLF, 'Ersthelfer', 'Johanniter', '2024-09-12', '2026-09-12');
+  qual(TLF, 'Brandschutzhelfer', null, '2025-03-04', '2028-03-04');
+  qual(AE1, 'Führerschein', 'B', '2009-06-02', null);
+  qual(MJ2, 'Gabelstaplerschein', null, '2021-05-10', null);
+  qual(HRR, 'Sicherheitsbeauftragter', null, '2023-11-15', null);
+
+  const equip = (emp: number, kind: string, label: string, identifier: string | null, issued: string | null, returned: string | null = null) =>
+    insert('employee_equipment', { employee_id: emp, kind, label, identifier, issued_on: issued, returned_on: returned });
+  equip(DEV1, 'laptop', 'MacBook Pro 14', 'C02XK1ABCD', '2022-03-01');
+  equip(DEV1, 'firmenhandy', 'iPhone 15', '+49 151 2345678', '2024-02-12');
+  equip(AE1, 'pkw', 'VW Passat Variant', 'M-OH 2041', '2023-05-01');
+  equip(AE1, 'laptop', 'ThinkPad T14', 'PF3A9XYZ', '2021-08-01', '2025-08-04');
+  equip(AE1, 'laptop', 'ThinkPad T14s', 'PF4B2QRS', '2025-08-04');
+  equip(PRAKT, 'laptop', 'ThinkPad E14', 'PF2Z7LMN', '2026-06-01');
+  equip(PRAKT, 'zugangskarte', 'Zugangskarte Zentrale', '0457', '2026-06-01', '2026-11-28');
+  equip(HRL, 'schluessel', 'Büro Personalabteilung', 'S-12', '2019-01-07');
+
   // =============== Stammdaten-Änderungsanträge aus dem Portal ===============
   // Zwei Anträge, damit beide Seiten der Demo etwas zeigen: ein offener (er
   // steht in der HR-Warteschlange und auf der Dashboard-Kachel) und ein

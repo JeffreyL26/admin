@@ -431,6 +431,21 @@ packages/fonts  Schriftdateien der Clients (Creato Display: 14 WOFF2 + @font-fac
   Abfragen für alle; dahinter stehen Krankmeldungen), sonst null; das Portal
   bekommt ihn nie. Die Personalliste zeigt ihn in der Spalte Status, ohne sie
   beim Namen; alle drei Seiten über `components/LongAbsenceBadge.tsx`.
+- **AU-Nachweis nach der Regel der Art** (Migration
+  `210_sick_note_certificate_rule`): Eine Art der Kategorie `krankheit` mit
+  `requires_proof` trägt `proof_from_day` (Nachweis ab diesem Krankheitstag,
+  ab Werk und ohne Angabe `DEFAULT_PROOF_FROM_DAY` = 4 nach § 5 EFZG; andere
+  Kategorien speichern null). Erforderlich ist der Nachweis, wenn die
+  AU-Kette mindestens so viele Kalendertage umfasst; die Frist ist dieser
+  Tag der Kette, frühestens der Beginn der Bescheinigung
+  (`sickNoteCertificateDue` in shared). Ohne Datei vermerkt die HR
+  `sick_notes.certificate_status` (`vorliegend` für eine eAU, oder
+  `nicht_noetig`); ein Eingangsdatum verlangt Datei oder `vorliegend`. Frist,
+  Pflicht und Stand (`certificate_state`) rechnet allein
+  `withSickNoteCertificate` (`absences/service.ts`, über
+  `sickNoteCertificate` in shared) für HR-Liste, Portal, Dashboard und die
+  Liste fehlender Nachweise; die gespeicherte Spalte
+  `certificate_due_date` ist nur noch der erste Wert beim Anlegen.
 - **Vier-Augen-Prinzip:** `approve` und `reject` in `absences/routes.ts` weisen
   den eigenen Antrag mit 403 ab (Vergleich `req.user.employee_id` gegen
   `absence_requests.employee_id`). `cancel` bleibt erlaubt (Rückzug, kein
@@ -526,6 +541,30 @@ packages/fonts  Schriftdateien der Clients (Creato Display: 14 WOFF2 + @font-fac
   Aufenthaltstitel 90 Tage voraus und abgelaufen); dieselben Grenzen zeigt
   der Kopf der Personalakte. Im Portal lesend über `GET /api/me/profile`,
   nicht in `EMPLOYEE_SELF_EDITABLE_FIELDS`.
+- **Qualifikationen und Arbeitsmittel** (Migrationen
+  `122_employee_qualifications`, `123_employee_equipment`, Routen
+  `modules/employees/recordRoutes.ts`, Regeln in
+  `packages/shared/src/qualifications.ts`): Tabs der Personalakte, Bereich
+  `personal`, Gate der Leitungsebene wie bei Verträgen (Stammdaten). Der
+  Name einer Qualifikation ist frei, aber ohne Komma (der Filter der
+  Personalliste übergibt Namen kommagetrennt); schon vergebene schlägt
+  `GET /api/employees/qualification-names` vor, damit dieselbe überall
+  gleich heißt. Spalte und Filter der Personalliste lesen nur heute gültige
+  (`VALID_QUALIFICATION_SQL` in recordRoutes.ts), und dieselbe Bedingung
+  zählt `count` der Namensliste (Personen; ohne `leitung: lesen` ohne
+  Leitungspersonen, sonst verriete der Unterschied zum Filter deren
+  Qualifikationen). Der Nachweis steht in
+  `FILE_REFERENCES` und `EXECUTIVE_FILE_SQL`. Arbeitsmittel haben eine feste
+  Art (`EQUIPMENT_KINDS`); zurückgegeben heißt `returned_on`, gelöscht wird
+  nur ein Fehleintrag. Das Widget „Fristen der Personalakte“ nennt
+  Qualifikationen 90 Tage vor Ablauf (`QUALIFICATION_WARN_DAYS`; erneuert
+  heißt ein weiterer Eintrag derselben Art, der länger gilt, und löst den
+  alten dort ab) und
+  Arbeitsmittel, die 30 Tage vor dem Austritt
+  (`EQUIPMENT_RETURN_NOTICE_DAYS`) noch bei der Person sind. Das Portal
+  bekommt beides nur lesend über `GET /api/me/profile`, ohne Notizen und
+  Nachweise, Arbeitsmittel nur, solange sie bei der Person sind; ein
+  Dienstwagen als geldwerter Vorteil bleibt eine Komponente der Vergütung.
 - **Führung & Bewertung — zwei Gates (Migration `310_leadership_ratings` im
   3xx-Kreis).** Die **Verwaltung** (Freischaltung, Zuständigkeit, Skala und
   Kategorien, Satisfaction-Report; alles unter `/api/leadership/*` außer `/me`)
@@ -1015,6 +1054,17 @@ packages/fonts  Schriftdateien der Clients (Creato Display: 14 WOFF2 + @font-fac
 - **Dateien** liegen ausschließlich im Backend-Storage (`files`-Tabelle + Ordner).
   Downloads laufen über kurzlebige HMAC-signierte URLs (`core/files.ts`) — für
   Desktop- und späteren Web-Client identisch.
+  **Vorschau im Fenster** nur für Typen, die keinen Code ausführen
+  (`filePreviewType` in `packages/shared/src/files.ts`: PDF, PNG, JPEG, GIF,
+  WebP, Text; entschieden am gespeicherten Typ, ausgeliefert mit festem
+  Content-Type). Die Signaturrouten liefern dafür `original_name` und
+  `mime_type` mit. Die Desktop-App lädt die Datei über die signierte URL und
+  zeigt sie als Blob im Fenster (`components/FilePreview.tsx`, Text in
+  `<pre>`); das Portal öffnet sie mit `&inline=1` in einem neuen Tab
+  (`openFilePreview` in `web/src/api/client.ts`), weil der Proxy auf allen
+  Antworten Rahmen verbietet (`frame-ancestors 'none'`, `X-Frame-Options
+  DENY`) und die CSP des Portals keinen Blob-Rahmen erlaubt; beides bleibt
+  so. `inline=1` steht nicht in der Signatur und wirkt nur für diese Typen.
   **Verknüpfen verlangt Leserecht:** Jede Route, die eine Datei-ID aus dem
   Request an einen Datensatz hängt, ruft vorher `assertMayLinkFiles` (403,
   unbekannte ID 404); sonst läge die Datei danach auch im Bereich des neuen
