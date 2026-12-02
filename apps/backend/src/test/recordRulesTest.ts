@@ -3,7 +3,7 @@
  * Clients gemeinsam nutzen: Stand einer Qualifikation (qualificationState),
  * offene Arbeitsmittel (equipmentOutstanding), die Saetze der Fristen
  * (personnelDeadlineText), welche Dateien sich im Fenster ansehen lassen
- * (filePreviewType) und den AU-Nachweis nach der Regel der Art
+ * (filePreviewType, decodeTextPreview) und den AU-Nachweis nach der Regel der Art
  * (sickNoteCertificateDue, sickNoteCertificateState, sickNoteCertificate).
  *
  * Aufruf: tsx src/test/recordRulesTest.ts (Teil von npm test)
@@ -12,6 +12,7 @@ import {
   DEFAULT_PROOF_FROM_DAY,
   QUALIFICATION_WARN_DAYS,
   addDaysIso,
+  decodeTextPreview,
   equipmentOutstanding,
   filePreviewType,
   personnelDeadlineText,
@@ -81,6 +82,17 @@ for (const unsafe of ['text/html', 'image/svg+xml', 'application/xml', 'text/xml
 }
 check('Word nur zum Herunterladen', filePreviewType('application/vnd.openxmlformats-officedocument.wordprocessingml.document') === null);
 check('ohne Typ nur zum Herunterladen', filePreviewType(null) === null && filePreviewType('') === null);
+for (const key of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+  check(`Schluessel des Prototyps ${key} ist kein Typ`, filePreviewType(key) === null);
+}
+
+// Textvorschau: UTF-8, sonst Windows-1252, UTF-16 nach BOM.
+const bytes = (...b: number[]) => new Uint8Array(b);
+check('UTF-8 Umlaut', decodeTextPreview(bytes(0x47, 0x72, 0xc3, 0xbc, 0xc3, 0x9f)) === 'Grüß');
+check('UTF-8 mit BOM ohne BOM-Zeichen', decodeTextPreview(bytes(0xef, 0xbb, 0xbf, 0x41)) === 'A');
+check('Windows-1252 statt Ersatzzeichen', decodeTextPreview(bytes(0x47, 0x72, 0xfc, 0xdf, 0x80)) === 'Grüß€');
+check('UTF-16 LE nach BOM', decodeTextPreview(bytes(0xff, 0xfe, 0xe4, 0x00, 0x41, 0x00)) === 'äA');
+check('UTF-16 BE nach BOM', decodeTextPreview(bytes(0xfe, 0xff, 0x00, 0xe4, 0x00, 0x41)) === 'äA');
 
 // ------------------------------------------------------------- AU-Nachweis ---
 const sickness = { requires_proof: 1, proof_from_day: null };
@@ -116,6 +128,28 @@ check('gesetzliche Vorgabe ist der 4. Tag', DEFAULT_PROOF_FROM_DAY === 4);
     { requires_proof: 0, proof_from_day: null },
   );
   check('Art ohne Nachweis: nie erforderlich', !rule.required, rule);
+}
+{
+  // Faellt der Tag auf einen freien Tag, gilt der darauffolgende Arbeitstag
+  // (§ 5 Abs. 1 EFZG). Kette ab Mittwoch: der 4. Tag ist ein Samstag.
+  const weekend = (d: string) => [0, 6].includes(new Date(`${d}T12:00:00Z`).getUTCDay());
+  const chain = { from: '2026-11-04', to: '2026-11-12' };
+  const plain = sickNoteCertificateDue({ date_from: '2026-11-04' }, chain, sickness);
+  check('ohne Kalender bleibt der Samstag', plain.due === '2026-11-07', plain);
+  const shifted = sickNoteCertificateDue({ date_from: '2026-11-04' }, chain, sickness, weekend);
+  check('Samstag wird zum Montag', shifted.required && shifted.due === '2026-11-09', shifted);
+  const holiday = (d: string) => weekend(d) || d === '2026-11-09';
+  const later = sickNoteCertificateDue({ date_from: '2026-11-04' }, chain, sickness, holiday);
+  check('Feiertag am Montag: Dienstag', later.due === '2026-11-10', later);
+  const workday = sickNoteCertificateDue({ date_from: '2026-11-02' }, { from: '2026-11-02', to: '2026-11-05' }, sickness, weekend);
+  check('Arbeitstag bleibt', workday.due === '2026-11-05', workday);
+  const out = sickNoteCertificate(
+    { date_from: '2026-11-04', date_to: '2026-11-12', ...{ certificate_file_id: null, certificate_status: null, received_date: null }, requires_proof: 1, proof_from_day: null },
+    undefined,
+    '2026-11-09',
+    weekend,
+  );
+  check('verschobene Frist ist am Montag noch offen', out.certificate_state === 'offen' && out.certificate_due_date === '2026-11-09', out);
 }
 
 const required = { required: true, due: '2026-11-05' };

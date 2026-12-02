@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Award, Download, FileSearch, Laptop, Pencil, Plus, Trash2, Undo2 } from 'lucide-react';
 import {
   EQUIPMENT_IDENTIFIER_HINTS,
   EQUIPMENT_KINDS,
   EQUIPMENT_KIND_LABELS,
+  EQUIPMENT_RETURN_NOTICE_DAYS,
   QUALIFICATION_SUGGESTIONS,
+  addDaysIso,
   equipmentOutstanding,
   formatDate,
   qualificationState,
@@ -23,6 +25,7 @@ import { FilePreviewModal, fileSignPath, type FilePreviewTarget } from '../../co
 import { Select } from '../../components/Select';
 import { Tooltip } from '../../components/Tooltip';
 import { useToast } from '../../components/Toast';
+import { LOCALE } from '../../lib/locale';
 import type { EmployeeRow } from './api';
 
 /*
@@ -230,8 +233,17 @@ function QualificationModal({
   const [form, setForm] = useState<QualificationForm>(emptyQualification());
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  // Nachweis vor der ersten neuen Auswahl: Wer die Auswahl wieder entfernt,
+  // kehrt zu ihm zurück. Entfernen des hinterlegten Nachweises geht nur über
+  // „Nachweis entfernen“ (beim Speichern löscht der Server die Datei).
+  const fileIdBeforePick = useRef<number | null>(null);
   const open = editing !== null;
   const existing = editing !== null && editing !== 'new' ? editing : null;
+  // Solange ein Upload läuft, bleibt der Dialog offen: Sein Ergebnis landete
+  // sonst im nächsten geöffneten Formular (andere Qualifikation).
+  const close = () => {
+    if (!uploading) onClose();
+  };
   // Schon vergebene Arten als Vorschlag, damit dieselbe Qualifikation überall
   // gleich heißt (Filter der Personalliste).
   const { data: names } = useQuery({
@@ -240,7 +252,7 @@ function QualificationModal({
     enabled: open,
   });
   const suggestions = [...new Set([...QUALIFICATION_SUGGESTIONS, ...(names?.names.map((n) => n.name) ?? [])])].sort(
-    (a, b) => a.localeCompare(b, 'de'),
+    (a, b) => a.localeCompare(b, LOCALE),
   );
 
   useEffect(() => {
@@ -289,10 +301,10 @@ function QualificationModal({
     <Modal
       title={existing ? `Qualifikation bearbeiten: ${existing.name}` : 'Qualifikation hinzufügen'}
       open={open}
-      onClose={onClose}
+      onClose={close}
       footer={
         <>
-          <button className="hm-btn hm-btn--secondary" onClick={onClose}>
+          <button className="hm-btn hm-btn--secondary" onClick={close} disabled={uploading}>
             Abbrechen
           </button>
           <button
@@ -351,11 +363,13 @@ function QualificationModal({
             hint="Scan oder Foto, zum Beispiel des Führerscheins"
             existingLabel={form.file_id && !file ? 'Nachweis hinterlegt' : undefined}
             onFile={async (picked) => {
-              setFile(picked);
               if (!picked) {
-                set({ file_id: null });
+                setFile(null);
+                set({ file_id: fileIdBeforePick.current });
                 return;
               }
+              if (!file) fileIdBeforePick.current = form.file_id;
+              setFile(picked);
               setUploading(true);
               try {
                 const res = await uploadFile(picked);
@@ -426,6 +440,12 @@ export function EquipmentTab({ employeeId, employee }: { employeeId: number; emp
   if (isLoading) return <Spinner center />;
   const rows = data?.equipment ?? [];
   const outstanding = rows.filter((r) => equipmentOutstanding(r, today)).length;
+  // Dieselbe Grenze wie das Dashboard: erst ab EQUIPMENT_RETURN_NOTICE_DAYS
+  // vor dem Austritt, sonst stuende der Hinweis bei einer Befristung ab dem
+  // ersten Tag in der Akte.
+  const exitNotice =
+    employee.exit_date !== null && employee.exit_date !== undefined &&
+    employee.exit_date <= addDaysIso(today, EQUIPMENT_RETURN_NOTICE_DAYS);
 
   return (
     <Card
@@ -437,7 +457,7 @@ export function EquipmentTab({ employeeId, employee }: { employeeId: number; emp
         </button>
       }
     >
-      {employee.exit_date && outstanding > 0 && (
+      {exitNotice && employee.exit_date && outstanding > 0 && (
         <div className="hm-notice" role="status" style={{ margin: '0 20px 12px' }}>
           {employee.exit_date >= today ? 'Austritt am' : 'Ausgetreten am'} {formatDate(employee.exit_date)}:{' '}
           {outstanding === 1 ? 'ein Arbeitsmittel ist' : `${outstanding} Arbeitsmittel sind`} noch nicht

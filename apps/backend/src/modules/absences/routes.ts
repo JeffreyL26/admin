@@ -40,6 +40,8 @@ import {
   companyRegionDefaults,
   seamlessPredecessorSickNoteId,
   changeSickNoteEnd,
+  followSickNoteRule,
+  placesOf,
   recountAfterHolidayRuleChange,
   recountRequestsOverlapping,
   placeFromRow,
@@ -47,6 +49,7 @@ import {
   regionSelectParams,
   schedulePreview,
   sickChainNotesFor,
+  SICK_NOTE_RULE_SQL,
   REGION_JOIN_SQL,
   REGION_SELECT_SQL,
   type AbsenceTypeRow as TypeRow,
@@ -365,10 +368,12 @@ export const absencesModule: FastifyPluginAsync = async (app) => {
   app.put('/api/absences/types/:id', async (req) => {
     const id = Number((req.params as { id: string }).id);
     const existing = db().prepare('SELECT * FROM absence_types WHERE id = ?').get(id) as
-      | { long_absence_hint: number; proof_from_day: number | null }
+      | { long_absence_hint: number; requires_proof: number; proof_from_day: number | null }
       | undefined;
     if (!existing) throw notFound('Abwesenheitsart nicht gefunden');
     const body = parse(typeBodySchema, req.body);
+    const proofFromDay = proofFromDayFor(body.category, body.proof_from_day, existing.proof_from_day);
+    const requiresProof = body.requires_proof ? 1 : 0;
     inTransaction(() => {
       db()
         .prepare(
@@ -389,10 +394,16 @@ export const absencesModule: FastifyPluginAsync = async (app) => {
           body.active === false ? 0 : 1,
           body.portal_visibility ?? defaultPortalVisibility(body.category),
           longAbsenceHintFor(body.category, body.long_absence_hint, existing.long_absence_hint === 1),
-          proofFromDayFor(body.category, body.proof_from_day, existing.proof_from_day),
+          proofFromDay,
           id,
         );
-      audit(req, 'update', 'absence_type', id, body);
+      // Eine geänderte Nachweisregel gilt für Krankmeldungen, die noch
+      // laufen; abgeschlossene behalten ihre (followSickNoteRule).
+      const followed =
+        requiresProof !== existing.requires_proof || proofFromDay !== existing.proof_from_day
+          ? followSickNoteRule(id, requiresProof, proofFromDay)
+          : 0;
+      audit(req, 'update', 'absence_type', id, { ...body, ...(followed > 0 ? { sick_notes_following_rule: followed } : {}) });
     });
     return { type: db().prepare('SELECT * FROM absence_types WHERE id = ?').get(id) };
   });
@@ -828,11 +839,11 @@ export const absencesModule: FastifyPluginAsync = async (app) => {
   });
 
   // -------------------------------------------------------- Krankmeldungen ---
-  // Mit der Regel der Art (requires_proof, proof_from_day): Daraus rechnet
-  // withSickNoteCertificate Frist, Pflicht und Stand des Nachweises.
+  // Mit der Regel der Meldung (SICK_NOTE_RULE_SQL: festgehalten beim Anlegen):
+  // Daraus rechnet withSickNoteCertificate Frist, Pflicht und Stand des Nachweises.
   const SICK_SELECT = `
     SELECT s.*, r.employee_id, r.date_from, r.date_to, r.days_counted, r.status AS request_status,
-           r.closure_covered, e.first_name, e.last_name, t.requires_proof, t.proof_from_day
+           r.closure_covered, e.first_name, e.last_name, ${SICK_NOTE_RULE_SQL}
     FROM sick_notes s
     JOIN absence_requests r ON r.id = s.absence_request_id
     JOIN absence_types t ON t.id = r.type_id
@@ -860,17 +871,9 @@ export const absencesModule: FastifyPluginAsync = async (app) => {
     // Zusatz „Langzeitkrank“ in Personal und Gehaltsübersicht, longAbsenceFor).
     const chains = sickChainSpans(all);
 
-    // Land und Region aller betroffenen Personen in EINER Abfrage statt einer
-    // je Person (regionForEmployee); gleiche Ausdrücke, gleiche Vorgaben.
-    const places = new Map<number, ReturnType<typeof regionForEmployee>>();
-    const placeRows = db()
-      .prepare(
-        `SELECT e.id, ${REGION_SELECT_SQL} FROM employees e
-         ${REGION_JOIN_SQL}
-         WHERE e.id IN (${employeeIds.map(() => '?').join(',')})`,
-      )
-      .all([...regionSelectParams(), ...employeeIds]) as (RegionRow & { id: number })[];
-    for (const p of placeRows) places.set(p.id, placeFromRow(p));
+    // Land, Region und Arbeitswoche aller betroffenen Personen in EINER
+    // Abfrage (placesOf), auch für die Frist des Nachweises.
+    const places = placesOf(employeeIds);
 
     // Betriebsruhetage EINMAL für die Spanne aller gezählten Zeiträume statt
     // einer Abfrage je Zeile (countAbsenceDays ohne `closures` lädt selbst).
@@ -904,9 +907,9 @@ export const absencesModule: FastifyPluginAsync = async (app) => {
         sick_pay_exceeded: row.child_sick === 0 && sickPayDays > SICK_PAY_LIMIT_DAYS,
       };
     });
-    // Frist, Pflicht und Stand des Nachweises nach der Regel der Art und
-    // derselben Kette (withSickNoteCertificate).
-    return withSickNoteCertificate(enriched, chains);
+    // Frist, Pflicht und Stand des Nachweises nach der Regel der Meldung,
+    // derselben Kette und denselben Orten (withSickNoteCertificate).
+    return withSickNoteCertificate(enriched, chains, places);
   }
 
   app.get('/api/absences/sick-notes', async (req) => {
@@ -949,7 +952,7 @@ export const absencesModule: FastifyPluginAsync = async (app) => {
       .prepare(
         `${SICK_SELECT}
          WHERE r.status != 'storniert' AND s.certificate_file_id IS NULL AND s.certificate_status IS NULL
-           AND t.requires_proof = 1 AND r.date_from < ?`,
+           AND COALESCE(s.rule_requires_proof, t.requires_proof) = 1 AND r.date_from < ?`,
       )
       .all(todayIso()) as SickRow[];
     const overdue = enrichSickNotes(rows)
@@ -1053,8 +1056,21 @@ export const absencesModule: FastifyPluginAsync = async (app) => {
       .get(typeName) as TypeRow | undefined;
     if (!type) throw badRequest(`Die Abwesenheitsart "${typeName}" ist nicht konfiguriert oder deaktiviert`);
     if (body.follow_up_of_id) {
-      const parent = db().prepare('SELECT id FROM sick_notes WHERE id = ?').get(body.follow_up_of_id);
+      // Nur eine Meldung derselben Person und derselben Art (eigene Erkrankung
+      // oder Kind krank), die nicht storniert ist: Die Kette bestimmt
+      // Entgeltfortzahlung und Nachweispflicht, wie im Portal
+      // (seamlessPredecessorSickNoteId).
+      const parent = db()
+        .prepare(
+          `SELECT r.employee_id, r.status, s.child_sick FROM sick_notes s
+           JOIN absence_requests r ON r.id = s.absence_request_id WHERE s.id = ?`,
+        )
+        .get(body.follow_up_of_id) as { employee_id: number; status: string; child_sick: number } | undefined;
       if (!parent) throw badRequest('Die referenzierte Erstbescheinigung existiert nicht');
+      if (parent.employee_id !== body.employee_id || parent.child_sick !== (body.child_sick ? 1 : 0)) {
+        throw badRequest('Die Erstbescheinigung gehört zu einer anderen Person oder einer anderen Art (Kind krank)');
+      }
+      if (parent.status === 'storniert') throw badRequest('Die Erstbescheinigung ist storniert');
     }
     if (body.received_date && !body.certificate_file_id && body.certificate_status !== 'vorliegend') {
       throw badRequest('Ein Eingangsdatum erfordert eine hochgeladene oder als vorliegend vermerkte Bescheinigung');
@@ -1084,19 +1100,22 @@ export const absencesModule: FastifyPluginAsync = async (app) => {
         .prepare(
           `INSERT INTO sick_notes
            (absence_request_id, certificate_file_id, certificate_status, certificate_due_date, received_date,
-            follow_up_of_id, child_sick)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            follow_up_of_id, child_sick, rule_requires_proof, rule_proof_from_day)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           requestId,
           body.certificate_file_id ?? null,
           body.certificate_status ?? null,
           // Erstwert (3. Kalendertag); die wirksame Frist rechnet die API
-          // aus der Regel der Art (withSickNoteCertificate).
+          // aus der Regel der Meldung (withSickNoteCertificate).
           addDaysIso(body.date_from, 2),
           body.received_date ?? null,
           followUpOfId ?? null,
           body.child_sick ? 1 : 0,
+          // Regel der Art beim Anlegen (SICK_NOTE_RULE_SQL).
+          type.requires_proof,
+          type.proof_from_day ?? null,
         );
       const id = Number(result.lastInsertRowid);
       // Audit in derselben Transaktion wie Antrag und Krankmeldung.

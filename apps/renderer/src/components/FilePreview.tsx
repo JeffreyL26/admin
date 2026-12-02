@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Download, FileQuestion } from 'lucide-react';
-import { filePreviewType, type FilePreviewKind } from '@ohrganize/shared';
-import { API_BASE, api, downloadSignedFile } from '../api/client';
+import { decodeTextPreview, filePreviewType, type FilePreviewKind } from '@ohrganize/shared';
+import { API_BASE, ApiRequestError, api, downloadSignedFile } from '../api/client';
 import { Modal } from './Modal';
 import { EmptyState, Spinner } from './ui';
 import { useToast } from './Toast';
@@ -18,6 +18,8 @@ export interface FilePreviewTarget {
 export function fileSignPath(fileId: number): string {
   return `/api/files/${fileId}/sign`;
 }
+
+const LOAD_FAILED = 'Die Datei konnte nicht geladen werden.';
 
 type PreviewState =
   | { status: 'loading' }
@@ -44,30 +46,48 @@ export function FilePreviewModal({ target, onClose }: { target: FilePreviewTarge
   const toast = useToast();
 
   useEffect(() => {
-    if (!target) return;
+    // Geschlossen: zurück auf „lädt“, sonst zeigte das nächste Öffnen einen
+    // Augenblick lang die vorige Datei (deren Blob schon freigegeben ist).
+    if (!target) {
+      setState({ status: 'loading' });
+      return;
+    }
     let cancelled = false;
     let objectUrl: string | null = null;
     setState({ status: 'loading' });
     (async () => {
-      const signed = await api.post<{ url: string; original_name: string; mime_type: string }>(target.signPath);
+      // Ältere Server liefern nur `url` (Name und Typ kamen mit der Vorschau).
+      const signed = await api.post<{ url: string; original_name?: string; mime_type?: string }>(target.signPath);
+      if (signed.mime_type === undefined) {
+        if (!cancelled) {
+          setState({ status: 'error', message: 'Der Server bietet noch keine Vorschau an. Bitte herunterladen.' });
+        }
+        return;
+      }
+      const name = signed.original_name ?? target.title ?? '';
       const type = filePreviewType(signed.mime_type);
       if (!type) {
-        if (!cancelled) setState({ status: 'none', name: signed.original_name });
+        if (!cancelled) setState({ status: 'none', name });
         return;
       }
       const res = await fetch(`${API_BASE}${signed.url}`);
-      if (!res.ok) throw new Error('Die Datei konnte nicht geladen werden.');
+      if (!res.ok) {
+        if (!cancelled) setState({ status: 'error', message: LOAD_FAILED });
+        return;
+      }
       const bytes = await res.blob();
       if (cancelled) return;
       if (type.kind === 'text') {
-        const text = await bytes.text();
-        if (!cancelled) setState({ status: 'text', text, name: signed.original_name });
+        const text = decodeTextPreview(new Uint8Array(await bytes.arrayBuffer()));
+        if (!cancelled) setState({ status: 'text', text, name });
         return;
       }
       objectUrl = URL.createObjectURL(new Blob([bytes], { type: type.contentType }));
-      setState({ status: 'ready', kind: type.kind, src: objectUrl, name: signed.original_name });
-    })().catch((e: Error) => {
-      if (!cancelled) setState({ status: 'error', message: e.message });
+      setState({ status: 'ready', kind: type.kind, src: objectUrl, name });
+    })().catch((e: unknown) => {
+      // Fehler der API sind deutsch; ein abgebrochener Abruf meldete sonst
+      // den englischen Text des Browsers („Failed to fetch“).
+      if (!cancelled) setState({ status: 'error', message: e instanceof ApiRequestError ? e.message : LOAD_FAILED });
     });
     return () => {
       cancelled = true;
@@ -100,7 +120,7 @@ export function FilePreviewModal({ target, onClose }: { target: FilePreviewTarge
     >
       {state.status === 'loading' && <Spinner center />}
       {state.status === 'ready' && state.kind === 'pdf' && (
-        <iframe className="hm-file-preview__frame" src={state.src} title={state.name} />
+        <iframe className="hm-file-preview__frame" src={state.src} aria-label={state.name || 'Vorschau'} />
       )}
       {state.status === 'ready' && state.kind === 'image' && (
         <div className="hm-file-preview__image">
@@ -112,7 +132,7 @@ export function FilePreviewModal({ target, onClose }: { target: FilePreviewTarge
         <EmptyState
           icon={<FileQuestion size={40} />}
           title="Keine Vorschau für diesen Dateityp"
-          hint={`„${state.name}“ lässt sich nur herunterladen. Eine Vorschau gibt es für PDF, Bilder und Text.`}
+          hint={`${state.name ? `„${state.name}“` : 'Die Datei'} lässt sich nur herunterladen. Eine Vorschau gibt es für PDF, Bilder und Text.`}
         />
       )}
       {state.status === 'error' && (

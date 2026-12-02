@@ -67,6 +67,13 @@ function dueShown(state: SickNoteCertificateState): boolean {
   return state !== 'nicht_erforderlich' && state !== 'nicht_noetig';
 }
 
+/** Warum die Regel der Meldung keine AU verlangt (Tooltip und Nachweis-Dialog). */
+function noProofReason(note: SickNote): string {
+  return note.requires_proof === 0
+    ? 'Art ohne Nachweispflicht'
+    : `Nachweis erst ab dem ${note.proof_from_day ?? DEFAULT_PROOF_FROM_DAY}. Krankheitstag der AU-Kette`;
+}
+
 function certificateBadge(note: SickNote) {
   const state = certificateState(note);
   const badge = <Badge tone={CERTIFICATE_TONES[state]}>{SICK_NOTE_CERTIFICATE_STATE_LABELS[state]}</Badge>;
@@ -76,11 +83,7 @@ function certificateBadge(note: SickNote) {
         content={
           <>
             <span className="hm-tooltip__title">Keine AU nötig</span>
-            <span className="hm-tooltip__line">
-              {note.requires_proof === 0
-                ? 'Art ohne Nachweispflicht'
-                : `Nachweis erst ab dem ${note.proof_from_day ?? DEFAULT_PROOF_FROM_DAY}. Krankheitstag der AU-Kette`}
-            </span>
+            <span className="hm-tooltip__line">{noProofReason(note)}</span>
           </>
         }
       >
@@ -412,15 +415,19 @@ function CreateSickNoteDialog({ open, onClose }: { open: boolean; onClose: () =>
   // Seitenaufruf die Krankmeldungen der ganzen Belegschaft aller Jahre.
   const { data: personNotes } = useSickNotes({ employeeId }, open && employeeId !== null);
   const employeeNotes = (personNotes ?? []).filter((n) => n.employee_id === employeeId);
-  const previousNote = followUpOf === null ? null : (employeeNotes.find((n) => n.id === followUpOf) ?? null);
+  // Als Erstbescheinigung taugt nur eine Meldung derselben Art (eigene
+  // Erkrankung oder Kind krank), die nicht storniert ist; das Backend lehnt
+  // andere ab.
+  const chainNotes = employeeNotes.filter(
+    (n) => n.child_sick === (childSick ? 1 : 0) && n.request_status !== 'storniert',
+  );
+  const previousNote = followUpOf === null ? null : (chainNotes.find((n) => n.id === followUpOf) ?? null);
   // Nahtlose Fortsetzung vorauswaehlen: dieselbe Regel wie das Backend ohne
   // Angabe (seamlessPredecessorSickNoteId in absences/service.ts), damit die
   // Entgeltfortzahlung (42 Kalendertage) ueber die ganze AU-Kette zaehlt.
   const dayBefore = dateFrom ? addDaysIso(dateFrom, -1) : null;
   const seamlessId =
-    employeeNotes
-      .filter((n) => n.date_to === dayBefore && n.child_sick === (childSick ? 1 : 0) && n.request_status !== 'storniert')
-      .sort((a, b) => b.id - a.id)[0]?.id ?? null;
+    chainNotes.filter((n) => n.date_to === dayBefore).sort((a, b) => b.id - a.id)[0]?.id ?? null;
   useEffect(() => {
     if (!followUpTouched) setFollowUpOf(seamlessId);
   }, [seamlessId, followUpTouched]);
@@ -451,7 +458,8 @@ function CreateSickNoteDialog({ open, onClose }: { open: boolean; onClose: () =>
         child_sick: childSick,
         certificate_file_id: certificateFileId,
         received_date: certificateFileId ? receivedDate || todayIsoLocal() : null,
-        follow_up_of_id: followUpOf,
+        // Eine Wahl, die nach dem Umschalten von „Kind krank“ nicht mehr passt, zählt nicht.
+        follow_up_of_id: previousNote?.id ?? null,
       });
     },
     onSuccess: () => {
@@ -532,25 +540,29 @@ function CreateSickNoteDialog({ open, onClose }: { open: boolean; onClose: () =>
             <Select
               className="hm-select"
               style={{ flex: 1 }}
-              value={followUpOf ?? ''}
+              value={previousNote?.id ?? ''}
               onChange={(e) => {
                 setFollowUpOf(e.target.value ? Number(e.target.value) : null);
                 setFollowUpTouched(true);
               }}
-              disabled={!employeeId || employeeNotes.length === 0}
+              disabled={!employeeId || chainNotes.length === 0}
             >
               <option value="">— keine (Erstbescheinigung) —</option>
-              {employeeNotes.map((n) => (
+              {chainNotes.map((n) => (
                 <option key={n.id} value={n.id}>
                   {formatDate(n.date_from)} – {formatDate(n.date_to)}
-                  {n.certificate_file_id ? ' · AU liegt vor' : ''}
+                  {n.certificate_file_id !== null || n.certificate_status === 'vorliegend' ? ' · AU liegt vor' : ''}
                 </option>
               ))}
             </Select>
             {previousNote && <CertificateDownloadButton note={previousNote} />}
           </div>
         </Field>
-        <Field label="AU-Bescheinigung (optional)" span2 hint="Ausstellungspflicht ab dem 3. Kalendertag.">
+        <Field
+          label="AU-Bescheinigung (optional)"
+          span2
+          hint={`Ab welchem Krankheitstag die AU nötig ist, legt die Abwesenheitsart fest (ab Werk ab dem ${DEFAULT_PROOF_FROM_DAY}.).`}
+        >
           <FilePicker file={file} onFile={setFile} accept=".pdf,.jpg,.jpeg,.png" hint="PDF oder Bild" />
         </Field>
         {file && (
@@ -576,9 +588,6 @@ function UploadCertificateDialog({ note, onClose }: { note: SickNote | null; onC
   const [mode, setMode] = useState<CertificateMode>('datei');
   const [file, setFile] = useState<File | null>(null);
   const [receivedDate, setReceivedDate] = useState(todayIsoLocal());
-  // Der Upload läuft vor der Mutation; solange gilt der Dialog als beschäftigt,
-  // sonst lädt ein Doppelklick die Bescheinigung zweimal hoch.
-  const [uploading, setUploading] = useState(false);
   useEffect(() => {
     if (!note) return;
     setMode(note.certificate_status ?? 'datei');
@@ -586,15 +595,19 @@ function UploadCertificateDialog({ note, onClose }: { note: SickNote | null; onC
     setReceivedDate(note.received_date ?? todayIsoLocal());
   }, [note]);
 
+  // Meldung und Datei kommen als Variablen: Sie gelten für den Klick, nicht
+  // für die Meldung, die der Dialog hält, wenn ein langer Upload endet. Der
+  // Upload läuft in der Mutation, damit isPending ihn mit abdeckt (kein
+  // doppeltes Hochladen per Doppelklick).
   const patch = useMutation({
-    mutationFn: async (body: Record<string, unknown>) => {
-      if (!note) return;
-      return api.patch(`/api/absences/sick-notes/${note.id}`, body);
+    mutationFn: async ({ id, file: picked, body }: { id: number; file?: File; body: Record<string, unknown> }) => {
+      const upload = picked ? { certificate_file_id: (await uploadFile(picked)).file.id } : {};
+      return api.patch(`/api/absences/sick-notes/${id}`, { ...body, ...upload });
     },
-    onSuccess: (_d, body) => {
+    onSuccess: (_d, { file: picked, body }) => {
       qc.invalidateQueries({ queryKey: ['absences'] });
       toast.success(
-        body.certificate_file_id
+        picked
           ? 'AU-Bescheinigung hinterlegt'
           : body.certificate_status === null
             ? 'Vermerk zurückgenommen'
@@ -605,25 +618,23 @@ function UploadCertificateDialog({ note, onClose }: { note: SickNote | null; onC
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const busy = uploading || patch.isPending;
-  const save = async () => {
+  const busy = patch.isPending;
+  // Solange gespeichert wird, bleibt der Dialog offen: Sonst ließe sich
+  // inzwischen der Nachweis einer anderen Krankmeldung öffnen, und deren
+  // Dialog schlösse sich mit der Meldung dieses Erfolgs.
+  const close = () => {
+    if (!busy) onClose();
+  };
+  const save = () => {
     if (!note || busy) return;
     if (mode === 'datei') {
       if (!file) return;
-      setUploading(true);
-      try {
-        const uploaded = await uploadFile(file);
-        patch.mutate({ certificate_file_id: uploaded.file.id, received_date: receivedDate, certificate_status: null });
-      } catch (e) {
-        toast.error(e instanceof Error ? e.message : 'Upload fehlgeschlagen');
-      } finally {
-        setUploading(false);
-      }
+      patch.mutate({ id: note.id, file, body: { received_date: receivedDate, certificate_status: null } });
       return;
     }
     patch.mutate({
-      certificate_status: mode,
-      received_date: mode === 'vorliegend' ? receivedDate || null : null,
+      id: note.id,
+      body: { certificate_status: mode, received_date: mode === 'vorliegend' ? receivedDate || null : null },
     });
   };
 
@@ -634,7 +645,7 @@ function UploadCertificateDialog({ note, onClose }: { note: SickNote | null; onC
     <Modal
       title="Nachweis der Krankmeldung"
       open={note !== null}
-      onClose={onClose}
+      onClose={close}
       footer={
         <>
           {note?.certificate_status && (
@@ -642,12 +653,12 @@ function UploadCertificateDialog({ note, onClose }: { note: SickNote | null; onC
               className="hm-btn hm-btn--ghost"
               style={{ marginRight: 'auto' }}
               disabled={busy}
-              onClick={() => patch.mutate({ certificate_status: null, received_date: null })}
+              onClick={() => patch.mutate({ id: note.id, body: { certificate_status: null, received_date: null } })}
             >
               Vermerk zurücknehmen
             </button>
           )}
-          <button className="hm-btn hm-btn--secondary" onClick={onClose}>
+          <button className="hm-btn hm-btn--secondary" onClick={close} disabled={busy}>
             Abbrechen
           </button>
           <button className="hm-btn hm-btn--primary" disabled={!ready || busy} onClick={save}>
@@ -660,9 +671,11 @@ function UploadCertificateDialog({ note, onClose }: { note: SickNote | null; onC
         <div className="stack" style={{ gap: 12 }}>
           <p style={{ color: 'var(--text-secondary)' }}>
             {note.first_name} {note.last_name}, krank {formatDate(note.date_from)} bis {formatDate(note.date_to)}.{' '}
-            {state === 'nicht_erforderlich'
-              ? 'Für diese Krankmeldung verlangt die Art keine AU.'
-              : `AU fällig am ${formatDate(note.certificate_due_date)}.`}
+            {note.certificate_required === false || state === 'nicht_erforderlich'
+              ? `Keine AU nötig: ${noProofReason(note)}.`
+              : state === 'nicht_noetig'
+                ? 'Die AU ist als nicht nötig vermerkt.'
+                : `AU fällig am ${formatDate(note.certificate_due_date)}.`}
           </p>
           <Field label="Nachweis">
             <Select className="hm-select" value={mode} onChange={(e) => setMode(e.target.value as CertificateMode)}>

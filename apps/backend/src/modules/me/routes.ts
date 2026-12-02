@@ -25,6 +25,7 @@ import {
   seamlessPredecessorSickNoteId,
   type AbsenceTypeRow,
   type SickNoteCertificateRow,
+  SICK_NOTE_RULE_SQL,
   withSickNoteCertificate,
 } from '../absences/service.js';
 import { assertReasonableSpan, requireEmployee } from './lib.js';
@@ -64,13 +65,13 @@ const MY_REQUEST_SELECT = `
   LEFT JOIN users u ON u.id = r.decided_by_user_id
   LEFT JOIN users c ON c.id = r.created_by_user_id`;
 
-// Mit der Regel der Art, daraus rechnet withSickNoteCertificate Frist und
-// Stand des Nachweises (wie die HR-Liste).
+// Mit der Regel der Meldung (SICK_NOTE_RULE_SQL), daraus rechnet
+// withSickNoteCertificate Frist und Stand des Nachweises (wie die HR-Liste).
 const MY_SICK_SELECT = `
   SELECT s.id, s.absence_request_id, s.certificate_file_id, s.certificate_status, s.certificate_due_date,
          s.received_date, s.follow_up_of_id, s.child_sick, s.created_at,
          r.employee_id, r.date_from, r.date_to, r.days_counted, r.status AS request_status, r.closure_covered,
-         t.requires_proof, t.proof_from_day
+         ${SICK_NOTE_RULE_SQL}
   FROM sick_notes s
   JOIN absence_requests r ON r.id = s.absence_request_id
   JOIN absence_types t ON t.id = r.type_id`;
@@ -312,11 +313,20 @@ export const meModule: FastifyPluginAsync = async (app) => {
       );
       const result = db()
         .prepare(
-          `INSERT INTO sick_notes (absence_request_id, certificate_due_date, child_sick, follow_up_of_id)
-           VALUES (?, ?, ?, ?)`,
+          `INSERT INTO sick_notes
+           (absence_request_id, certificate_due_date, child_sick, follow_up_of_id, rule_requires_proof, rule_proof_from_day)
+           VALUES (?, ?, ?, ?, ?, ?)`,
         )
-        // Ausstellungspflicht am 3. Kalendertag der Erkrankung.
-        .run(requestId, addDaysIso(body.date_from, 2), body.child_sick ? 1 : 0, previousId);
+        // Erstwert (3. Kalendertag); die wirksame Frist rechnet die API aus
+        // der Regel der Art beim Anlegen (withSickNoteCertificate).
+        .run(
+          requestId,
+          addDaysIso(body.date_from, 2),
+          body.child_sick ? 1 : 0,
+          previousId,
+          type.requires_proof,
+          type.proof_from_day ?? null,
+        );
       const id = Number(result.lastInsertRowid);
       // Audit in derselben Transaktion wie Antrag und Krankmeldung.
       audit(req, 'create', 'sick_note', id, {

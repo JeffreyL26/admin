@@ -118,6 +118,24 @@ export function placeFromRow(row: RegionRow): EmployeeRegion {
   return { country: row.country as CountryCode, region: row.bundesland, schedule: workScheduleOf(row) };
 }
 
+/**
+ * Land, Region und Arbeitswoche mehrerer Personen in EINER Abfrage statt
+ * einer je Person (regionForEmployee); gleiche Ausdrücke, gleiche Vorgaben.
+ */
+export function placesOf(employeeIds: readonly number[]): Map<number, EmployeeRegion> {
+  const places = new Map<number, EmployeeRegion>();
+  if (employeeIds.length === 0) return places;
+  const rows = getDb()
+    .prepare(
+      `SELECT e.id, ${REGION_SELECT_SQL} FROM employees e
+       ${REGION_JOIN_SQL}
+       WHERE e.id IN (${employeeIds.map(() => '?').join(',')})`,
+    )
+    .all([...regionSelectParams(), ...employeeIds]) as (RegionRow & { id: number })[];
+  for (const row of rows) places.set(row.id, placeFromRow(row));
+  return places;
+}
+
 /** Land, Region und Arbeitswoche eines Mitarbeitenden: Standort, sonst Firmenvorgabe. */
 export function regionForEmployee(employeeId: number): EmployeeRegion {
   const row = getDb()
@@ -922,6 +940,8 @@ export interface AbsenceTypeRow {
   color: string;
   max_days_per_year: number | null;
   active: number;
+  /** Nur Krankheitsarten: ab welchem Tag der AU-Kette der Nachweis verlangt ist. */
+  proof_from_day?: number | null;
 }
 
 /**
@@ -1771,7 +1791,34 @@ export function sickChainNotesFor(employeeIds: readonly number[]): SickChainRow[
   );
 }
 
-/** Was sickNoteCertificate an einer Krankmeldung braucht (Zeile mit Art, siehe SICK_SELECT). */
+/**
+ * Regel, die eine Krankmeldung trägt (SICK_SELECT, MY_SICK_SELECT): die beim
+ * Anlegen festgehaltene Regel ihrer Art (Migration 211), sonst die heutige.
+ * Eine spätere Änderung der Art erreicht nur Meldungen, die noch laufen
+ * (followSickNoteRule), abgeschlossene bleiben, wie sie eingeordnet waren.
+ */
+export const SICK_NOTE_RULE_SQL =
+  'COALESCE(s.rule_requires_proof, t.requires_proof) AS requires_proof, ' +
+  'COALESCE(s.rule_proof_from_day, t.proof_from_day) AS proof_from_day';
+
+/**
+ * Neue Regel einer Art für ihre Krankmeldungen, die heute oder später noch
+ * laufen; abgeschlossene behalten ihre Regel (sonst würden aus kurzen
+ * Meldungen nachträglich überfällige und aus rechtzeitig eingereichten
+ * verspätete). Liefert die Zahl der angepassten Meldungen. In der
+ * Transaktion der Änderung aufrufen.
+ */
+export function followSickNoteRule(typeId: number, requiresProof: number, proofFromDay: number | null): number {
+  return getDb()
+    .prepare(
+      `UPDATE sick_notes SET rule_requires_proof = ?, rule_proof_from_day = ?
+       WHERE absence_request_id IN (SELECT id FROM absence_requests WHERE type_id = ? AND date_to >= ?)
+         AND (rule_requires_proof IS NOT ? OR rule_proof_from_day IS NOT ?)`,
+    )
+    .run([requiresProof, proofFromDay, typeId, todayIso(), requiresProof, proofFromDay]).changes;
+}
+
+/** Was sickNoteCertificate an einer Krankmeldung braucht (Zeile mit Regel, siehe SICK_NOTE_RULE_SQL). */
 export interface SickNoteCertificateRow {
   id: number;
   employee_id: number;
@@ -1789,17 +1836,43 @@ export interface SickNoteCertificateRow {
  * Frist in `certificate_due_date` statt des gespeicherten Erstwerts, dazu
  * `certificate_required` und `certificate_state`. Die AU-Ketten kommen aus
  * `chains` oder werden für die Personen der Zeilen geladen
- * (sickChainNotesFor, alle nicht stornierten Meldungen). Eine Stelle für
- * HR-Liste, fehlende Nachweise und Portal.
+ * (sickChainNotesFor, alle nicht stornierten Meldungen), Ort und
+ * Arbeitswoche aus `places` oder ebenso (placesOf). Fällt die Frist auf einen
+ * Tag, an dem die Person nicht arbeitet (Arbeitswoche, Feiertag ihrer Region,
+ * Betriebsruhe), rückt sie auf den nächsten Arbeitstag, wie beim Rückkehrtag
+ * in GET /api/absences/today. Eine Stelle für HR-Liste, fehlende Nachweise
+ * und Portal.
  */
 export function withSickNoteCertificate<T extends SickNoteCertificateRow>(
   rows: readonly T[],
   chains?: Map<number, { from: string; to: string }>,
+  places?: Map<number, EmployeeRegion>,
 ): (T & { certificate_due_date: string; certificate_required: boolean; certificate_state: SickNoteCertificateState })[] {
   if (rows.length === 0) return [];
-  const spans = chains ?? sickChainSpans(sickChainNotesFor([...new Set(rows.map((r) => r.employee_id))]));
+  const employeeIds = [...new Set(rows.map((r) => r.employee_id))];
+  const spans = chains ?? sickChainSpans(sickChainNotesFor(employeeIds));
+  const where = places ?? placesOf(employeeIds);
+  // Betriebsruhe für jede mögliche Frist: vom frühesten Beginn bis zum Tag 30
+  // der spätesten Kette (proof_from_day höchstens 30), dazu Vorlauf für das
+  // Verschieben über freie Tage.
+  let from = rows[0]!.date_from;
+  let to = rows[0]!.date_from;
+  for (const row of rows) {
+    const chainFrom = spans.get(row.id)?.from ?? row.date_from;
+    const start = chainFrom < row.date_from ? chainFrom : row.date_from;
+    const latest = addDaysIso(chainFrom, 29) > row.date_from ? addDaysIso(chainFrom, 29) : row.date_from;
+    if (start < from) from = start;
+    if (latest > to) to = latest;
+  }
+  const closures = closureDates(from, addDaysIso(to, 60));
   const today = todayIso();
-  return rows.map((row) => ({ ...row, ...sickNoteCertificate(row, spans.get(row.id), today) }));
+  return rows.map((row) => {
+    const place = where.get(row.employee_id) ?? regionForEmployee(row.employee_id);
+    const schedule = place.schedule ?? DEFAULT_WORK_SCHEDULE;
+    const isOff = (d: string) =>
+      !isScheduledDay(schedule, d) || closures.has(d) || Boolean(isHoliday(d, place.country, place.region));
+    return { ...row, ...sickNoteCertificate(row, spans.get(row.id), today, isOff) };
+  });
 }
 
 /**

@@ -520,12 +520,14 @@ const sick1 = await post('/api/absences/sick-notes', {
 });
 const s1 = sick1.json().sick_note;
 // Regel der Art Krankheit ab Werk: Nachweis ab dem 4. Tag (Paragraf 5 EFZG).
-// Drei Tage brauchen keinen, die Frist waere der 4. Tag.
+// Drei Tage brauchen keinen, die Frist waere der 4. Tag. Der 4. Juni 2026 ist
+// Fronleichnam in der Region der Testdaten, also gilt der darauffolgende
+// Arbeitstag.
 check(
-  'Krankmeldung → 201, auto-genehmigt, drei Tage ohne Nachweis (Frist 4. Tag)',
+  'Krankmeldung → 201, auto-genehmigt, drei Tage ohne Nachweis (Frist nach Feiertag)',
   sick1.statusCode === 201 &&
     s1.request_status === 'genehmigt' &&
-    s1.certificate_due_date === '2026-06-04' &&
+    s1.certificate_due_date === '2026-06-05' &&
     s1.certificate_required === false &&
     s1.certificate_state === 'nicht_erforderlich',
   sick1.json(),
@@ -545,11 +547,12 @@ const followUp = await post('/api/absences/sick-notes', {
 });
 check('Folgebescheinigung verknüpft', followUp.statusCode === 201 && followUp.json().sick_note.follow_up_of_id === s1.id);
 // Mit der Folgebescheinigung umfasst die AU-Kette fuenf Tage: Beide brauchen
-// einen Nachweis bis zum 4. Tag der Kette, der der Beginn der Folge ist.
+// einen Nachweis bis zum 4. Tag der Kette (Beginn der Folge, Fronleichnam),
+// also bis zum Arbeitstag danach.
 check(
-  'Folgebescheinigung: Kette verlangt Nachweis, Frist 4. Tag der Kette',
+  'Folgebescheinigung: Kette verlangt Nachweis, Frist nach dem 4. Tag der Kette',
   followUp.json().sick_note.certificate_required === true &&
-    followUp.json().sick_note.certificate_due_date === '2026-06-04' &&
+    followUp.json().sick_note.certificate_due_date === '2026-06-05' &&
     followUp.json().sick_note.certificate_state === 'ueberfaellig',
   followUp.json(),
 );
@@ -567,6 +570,29 @@ const badFollowUp = await post('/api/absences/sick-notes', {
   follow_up_of_id: 9999,
 });
 check('Folgebescheinigung auf unbekannte AU → 400', badFollowUp.statusCode === 400);
+const foreignFollowUp = await post('/api/absences/sick-notes', {
+  employee_id: 3,
+  date_from: '2026-06-08',
+  date_to: '2026-06-09',
+  follow_up_of_id: s1.id,
+});
+check(
+  'Folgebescheinigung auf die AU einer anderen Person → 400',
+  foreignFollowUp.statusCode === 400 && /anderen Person/.test(foreignFollowUp.json().error?.message ?? ''),
+  foreignFollowUp.json(),
+);
+const childFollowUp = await post('/api/absences/sick-notes', {
+  employee_id: 2,
+  date_from: '2026-06-08',
+  date_to: '2026-06-09',
+  child_sick: true,
+  follow_up_of_id: s1.id,
+});
+check(
+  'Folgebescheinigung Kind krank auf eigene Erkrankung → 400',
+  childFollowUp.statusCode === 400 && /anderen Art/.test(childFollowUp.json().error?.message ?? ''),
+  childFollowUp.json(),
+);
 
 const childSick = await post('/api/absences/sick-notes', {
   employee_id: 1,
@@ -2293,10 +2319,32 @@ check('Kalender-Teamfilter', calFiltered.json().employees.length === 2);
     method: 'PUT', url: `/api/absences/types/${sickType.id}`, headers: auth, payload: typeBody({}),
   });
   check('AU-Regel: ohne Angabe bleibt der Tag der Art', keep.json().type?.proof_from_day === 1, keep.json());
+  // Eine laufende Krankmeldung folgt einer Aenderung der Art, eine beendete
+  // behaelt die Regel, unter der sie entstand.
+  const { todayIso: todayAu, addDaysIso: addDaysAu } = await import('../../core/dates.js');
+  const running = await post('/api/absences/sick-notes', {
+    employee_id: emp, date_from: addDaysAu(todayAu(), -1), date_to: addDaysAu(todayAu(), 1),
+  });
+  check(
+    'AU-Regel: laufende Meldung unter Regel ab dem 1. Tag braucht Nachweis',
+    running.statusCode === 201 && running.json().sick_note?.certificate_required === true,
+    running.json(),
+  );
   const backToDefault = await app.inject({
     method: 'PUT', url: `/api/absences/types/${sickType.id}`, headers: auth, payload: typeBody({ proof_from_day: null }),
   });
   check('AU-Regel: null heisst gesetzliche Vorgabe', backToDefault.json().type?.proof_from_day === 4, backToDefault.json());
+  const afterChange = (await get('/api/absences/sick-notes')).json().sick_notes as {
+    id: number; certificate_required: boolean; proof_from_day: number;
+  }[];
+  const endedNote = afterChange.find((n) => n.id === oneDay.json().sick_note?.id);
+  const runningNote = afterChange.find((n) => n.id === running.json().sick_note?.id);
+  check(
+    'AU-Regel: beendete Meldung behaelt ihre Regel, laufende folgt der Art',
+    endedNote?.certificate_required === true && endedNote.proof_from_day === 1 &&
+      runningNote?.certificate_required === false && runningNote.proof_from_day === 4,
+    { endedNote, runningNote },
+  );
   await app.inject({
     method: 'PUT', url: `/api/absences/types/${sickType.id}`, headers: auth, payload: typeBody({ proof_from_day: 4 }),
   });

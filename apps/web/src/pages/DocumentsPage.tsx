@@ -18,6 +18,7 @@ import { useAuth } from '../auth/AuthContext';
 import { Card, EmptyState, Field, LoadError, SkeletonRows } from '../components/ui';
 import { IconClose, IconDocuments, type IconProps } from '../components/icons';
 import { useToast } from '../components/Toast';
+import { LOCALE } from '../lib/locale';
 import { formatDate, formatLocalDay, todayIso } from '../lib/format';
 import { apiErrorMessage, PORTAL_READ_ONLY_NOTICE, READ_ONLY_NOTICE_ID } from '../lib/license';
 import { Select } from '../components/Select';
@@ -109,7 +110,7 @@ function fileTypeLabel(mimeType: string): string {
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / 1024 / 1024).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`;
+  return `${(bytes / 1024 / 1024).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} MB`;
 }
 
 /** Ab so vielen Tagen vor Ablauf zeigt die Liste eine Vorwarnung. */

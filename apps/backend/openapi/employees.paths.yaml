@@ -15,7 +15,7 @@ paths:
         - { name: dir, in: query, schema: { type: string, enum: [asc, desc] } }
         - { name: fields, in: query, schema: { type: string, enum: [lite, full] } }
       responses:
-        "200": { description: "{ employees: [...] }; jede Zeile traegt qualifications (Namen der heute gueltigen Qualifikationen, durch Komma und Leerzeichen getrennt, oder null); ohne fields=lite traegt jede Zeile long_absence: Zusatz zum Status { kind (sonder oder krankheit), label, since, until } fuer eine genehmigte Sonderabwesenheit ab sechs Wochen, die heute andauert, oder eine eigene AU-Kette seit mehr als 42 Tagen; null ohne Recht Abwesenheit lesen" }
+        "200": { description: "{ employees: [...] }; ohne fields=lite traegt jede Zeile qualifications (Namen der heute gueltigen Qualifikationen, durch Komma und Leerzeichen getrennt, oder null) und long_absence: Zusatz zum Status { kind (sonder oder krankheit), label, since, until } fuer eine genehmigte Sonderabwesenheit ab sechs Wochen, die heute andauert, oder eine eigene AU-Kette seit mehr als 42 Tagen; null ohne Recht Abwesenheit lesen" }
     post:
       summary: Mitarbeiter:in anlegen (typabhängige Pflichtfelder serverseitig validiert; photo_file_id = Original, photo_thumb_file_id = Vorschaubild dazu)
       responses:
@@ -297,7 +297,7 @@ paths:
       responses:
         "200": { description: Dokument }
     delete:
-      summary: Dokument loeschen samt Datei, sofern kein anderer Datensatz auf sie zeigt (Audit file_deleted); war es die aktuelle Version, gilt die vorige wieder
+      summary: "Dokument loeschen samt Datei, sofern kein anderer Datensatz auf sie zeigt (Audit file_deleted); war es die aktuelle Version, gilt die vorige wieder, eine Nachfolgerin loest danach die Vorversion ab (Audit relinked_successors)"
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       responses:

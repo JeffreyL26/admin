@@ -288,4 +288,22 @@ export const absencesMigrations: Migration[] = [
         CHECK (certificate_status IS NULL OR certificate_status IN ('vorliegend', 'nicht_noetig'));
     `,
   },
+  {
+    // Regel der Art an der Krankmeldung, festgehalten beim Anlegen
+    // (SICK_NOTE_RULE_SQL in absences/service.ts): Eine spaetere Aenderung der
+    // Art ordnet abgeschlossene Krankmeldungen nicht mehr um (aus kurzen
+    // wuerden sonst nachtraeglich ueberfaellige, aus rechtzeitig
+    // eingereichten verspaetete). Laufende folgen ihr (followSickNoteRule).
+    // Bestand: die heutige Regel seiner Art.
+    name: '211_sick_note_rule_snapshot',
+    sql: `
+      ALTER TABLE sick_notes ADD COLUMN rule_requires_proof INTEGER;
+      ALTER TABLE sick_notes ADD COLUMN rule_proof_from_day INTEGER;
+      UPDATE sick_notes SET
+        rule_requires_proof = (SELECT t.requires_proof FROM absence_requests r
+                               JOIN absence_types t ON t.id = r.type_id WHERE r.id = sick_notes.absence_request_id),
+        rule_proof_from_day = (SELECT t.proof_from_day FROM absence_requests r
+                               JOIN absence_types t ON t.id = r.type_id WHERE r.id = sick_notes.absence_request_id);
+    `,
+  },
 ];

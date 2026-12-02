@@ -28,7 +28,12 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
       className="row row--between"
       style={{ padding: '11px 0', borderBottom: '1px solid var(--gray-100)', gap: 24 }}
     >
-      <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', flex: 'none' }}>{label}</span>
+      {/* Schrumpft und bricht um: Qualifikationen tragen freien Text als Beschriftung. */}
+      <span
+        style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', flex: '0 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}
+      >
+        {label}
+      </span>
       <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600, textAlign: 'right', minWidth: 0 }}>
         {value ?? '-'}
       </span>

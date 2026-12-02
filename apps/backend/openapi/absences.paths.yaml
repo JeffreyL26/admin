@@ -33,7 +33,7 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
   /api/absences/types/{id}:
     put:
-      summary: Abwesenheitsart bearbeiten (proof_from_day wie beim Anlegen; ohne Angabe bleibt der bisherige Wert)
+      summary: "Abwesenheitsart bearbeiten (proof_from_day wie beim Anlegen; ohne Angabe bleibt der bisherige Wert). Eine geaenderte Nachweisregel gilt nur fuer Krankmeldungen, die heute noch laufen; beendete behalten die Regel ihres Anlegens"
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       responses:
@@ -187,13 +187,13 @@ paths:
         - { name: employee_id, in: query, schema: { type: integer }, description: "Nur Krankmeldungen dieser Person (alle Jahre, sofern year fehlt)" }
         - { name: active_on, in: query, schema: { type: string, format: date }, description: "Nur Krankmeldungen, die diesen Tag einschliessen (Dashboard)" }
       responses:
-        "200": { description: "Krankmeldungen mit Antrags- und Mitarbeiterdaten; certificate_due_date ist die Frist nach der Regel der Art (Tag proof_from_day der AU-Kette, frühestens der Beginn), certificate_required, ob ein Nachweis noetig ist, certificate_state der Stand (eingereicht, verspaetet, vorliegend, nicht_noetig, nicht_erforderlich, offen, ueberfaellig)" }
+        "200": { description: "Krankmeldungen mit Antrags- und Mitarbeiterdaten; requires_proof und proof_from_day sind die Regel der Meldung (beim Anlegen aus der Art uebernommen), certificate_due_date die Frist danach (Tag proof_from_day der AU-Kette, frühestens der Beginn, auf einem freien Tag der Person der Arbeitstag danach), certificate_required, ob ein Nachweis noetig ist, certificate_state der Stand (eingereicht, verspaetet, vorliegend, nicht_noetig, nicht_erforderlich, offen, ueberfaellig)" }
     post:
       summary: "Krankmeldung erfassen (legt intern den Abwesenheitsantrag an); certificate_status vorliegend oder nicht_noetig vermerkt den Nachweis ohne Datei (eAU), ein Eingangsdatum verlangt Datei oder vorliegend"
       responses:
         "201": { description: Krankmeldung angelegt }
         "400":
-          description: Ungültige Eingaben oder unbekannte Erstbescheinigung
+          description: "Ungültige Eingaben oder eine Erstbescheinigung, die es nicht gibt, die einer anderen Person oder Art (Kind krank) gehört oder storniert ist"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }

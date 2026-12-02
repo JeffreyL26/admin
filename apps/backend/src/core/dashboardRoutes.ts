@@ -99,12 +99,18 @@ export async function dashboardRoutes(app: FastifyInstance): Promise<void> {
            JOIN employees e ON e.id = q.employee_id
            WHERE e.status = 'aktiv' AND q.valid_until IS NOT NULL AND q.valid_until <= ?
              AND (e.executive = 0 OR ? = 1)
-             -- Erneuert: Ein weiterer Eintrag derselben Art, der laenger oder
-             -- unbefristet gilt, loest den alten ab.
+             -- Erneuert: Ein spaeter erworbener Eintrag derselben Art (gleicher
+             -- Name wie im Filter der Personalliste), der laenger oder
+             -- unbefristet gilt, loest den alten ab. Ohne Erwerbsdatum zaehlt
+             -- der spaeter angelegte. Ein aelterer unbefristeter Eintrag
+             -- (Fuehrerschein Klasse B) verdeckt keine befristete Klasse.
              AND NOT EXISTS (
                SELECT 1 FROM employee_qualifications q2
-               WHERE q2.employee_id = q.employee_id AND q2.id != q.id AND q2.name = q.name COLLATE NOCASE
-                 AND (q2.valid_until IS NULL OR q2.valid_until > q.valid_until))
+               WHERE q2.employee_id = q.employee_id AND q2.id != q.id AND q2.name = q.name
+                 AND (q2.valid_until IS NULL OR q2.valid_until > q.valid_until)
+                 AND (q2.acquired_on > q.acquired_on
+                      OR ((q2.acquired_on IS NULL OR q.acquired_on IS NULL OR q2.acquired_on = q.acquired_on)
+                          AND q2.id > q.id)))
            UNION ALL
            SELECT e.id, e.first_name, e.last_name, 'arbeitsmittel' AS kind, e.exit_date AS date,
                   NULL AS label, NULL AS item_id, COUNT(*) AS count
