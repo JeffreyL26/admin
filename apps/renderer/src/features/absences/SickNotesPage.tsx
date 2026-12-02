@@ -445,17 +445,12 @@ function CreateSickNoteDialog({ open, onClose }: { open: boolean; onClose: () =>
   };
 
   // Die Folgebescheinigung geht nur mit, wenn die HR sie gewählt hat (auch
-  // „keine“). Sonst entscheidet das Backend nach derselben Regel wie die
-  // Vorauswahl (seamlessPredecessorSickNoteId), auch wenn die Meldungen der
-  // Person hier noch nicht geladen sind. Eine Wahl, die nach dem Umschalten
-  // von „Kind krank“ nicht mehr passt, zählt nicht.
-  const followUpField = !followUpTouched
-    ? {}
-    : followUpOf === null
-      ? { follow_up_of_id: null }
-      : previousNote
-        ? { follow_up_of_id: previousNote.id }
-        : {};
+  // „keine“), und dann genau so, wie die Auswahl sie zeigt. Sonst entscheidet
+  // das Backend nach derselben Regel wie die Vorauswahl
+  // (seamlessPredecessorSickNoteId), auch wenn die Meldungen der Person hier
+  // noch nicht geladen sind. „Kind krank“ setzt die Wahl zurück, weil sie nur
+  // zu Meldungen derselben Art passt.
+  const followUpField = followUpTouched ? { follow_up_of_id: previousNote?.id ?? null } : {};
 
   const create = useMutation({
     mutationFn: async () => {
@@ -546,7 +541,14 @@ function CreateSickNoteDialog({ open, onClose }: { open: boolean; onClose: () =>
           />
         </Field>
         <label className="hm-checkbox span-2">
-          <input type="checkbox" checked={childSick} onChange={(e) => setChildSick(e.target.checked)} />
+          <input
+            type="checkbox"
+            checked={childSick}
+            onChange={(e) => {
+              setChildSick(e.target.checked);
+              setFollowUpTouched(false);
+            }}
+          />
           Kind krank (Betreuung eines erkrankten Kindes)
         </label>
         <Field

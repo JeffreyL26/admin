@@ -314,14 +314,15 @@ packages/fonts  Schriftdateien der Clients (Creato Display: 14 WOFF2 + @font-fac
   einen Tag, an dem im Betrieb nicht gearbeitet wird (Wochenende, Feiertag
   der Region, Betriebsruhe), der Arbeitstag danach (`sickNoteCertificateDue`
   in shared mit `isOff`, gebaut in `withSickNoteCertificate`). Gemeint ist
-  der Arbeitstag im Betrieb, nicht der persönliche: Die Arbeitswoche der
-  Person verschiebt die Frist bewusst nicht. **Regel und Ort trägt die
+  der Arbeitstag im Betrieb, nicht der persönliche: Freie Wochentage einer
+  Teilzeitkraft verschieben die Frist bewusst nicht, ein Samstag oder
+  Sonntag ihrer Arbeitswoche gilt als Arbeitstag. **Regel und Ort trägt die
   Meldung** (`sick_notes.rule_requires_proof`/`rule_proof_from_day`,
   Migration `211_sick_note_rule_snapshot`, beim Anlegen aus der Art
   übernommen, gelesen über `SICK_NOTE_RULE_SQL`; Land und Region der Person
   in `place_country`/`place_region`, Migration
-  `212_sick_note_place_snapshot`, `sickNotePlaceOf`, ohne sie der heutige
-  Ort): Eine spätere Änderung der Art gilt nur für Meldungen, die heute noch
+  `212_sick_note_place_snapshot`, `sickNotePlaceOf`; Bestand aus dem
+  Standort, `213_sick_note_place_backfill`, ohne Standort der heutige Ort): Eine spätere Änderung der Art gilt nur für Meldungen, die heute noch
   laufen (`followSickNoteRule` im PUT der Art, Audit
   `sick_notes_following_rule`; eine Meldung, die durch ein späteres Ende
   wieder läuft, übernimmt sie in `changeSickNoteEnd`, Audit
@@ -450,7 +451,8 @@ packages/fonts  Schriftdateien der Clients (Creato Display: 14 WOFF2 + @font-fac
   Qualifikationen 90 Tage vor Ablauf (`QUALIFICATION_WARN_DAYS`; erneuert
   heißt ein später erworbener Eintrag mit genau demselben Namen, der länger
   gilt, und löst den alten dort ab; fehlt einem der beiden das
-  Erwerbsdatum, zählt jeder länger gültige) und
+  Erwerbsdatum, zählt nur ein länger gültiger befristeter, denn ein
+  unbefristeter ohne Datum ist eher eine andere Klasse) und
   Arbeitsmittel, die 30 Tage vor dem Austritt
   (`EQUIPMENT_RETURN_NOTICE_DAYS`) noch bei der Person sind. Das Portal
   bekommt beides nur lesend über `GET /api/me/profile`, ohne Notizen und

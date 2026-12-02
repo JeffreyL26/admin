@@ -2389,6 +2389,16 @@ check('Kalender-Teamfilter', calFiltered.json().employees.length === 2);
       partTime.json().sick_note?.certificate_due_date === '2026-09-17',
     partTime.json(),
   );
+  // Ein Samstag der Arbeitswoche ist ein Arbeitstag des Betriebs (Einzelhandel):
+  // Di bis Sa, krank ab Mittwoch, der 4. Tag ist Samstag und bleibt die Frist.
+  const sam = Number(insertEmp.run('Sam', 'Samstag', '2025-01-01', 24, 1, 1, null).lastInsertRowid);
+  db.prepare("UPDATE employees SET work_weekdays = '2,3,4,5,6', work_days_per_week = 5 WHERE id = ?").run(sam);
+  const saturday = await post('/api/absences/sick-notes', { employee_id: sam, date_from: '2026-09-16', date_to: '2026-09-21' });
+  check(
+    'AU-Regel: Samstag der Arbeitswoche ist Arbeitstag, Frist bleibt dort',
+    saturday.statusCode === 201 && saturday.json().sick_note?.certificate_due_date === '2026-09-19',
+    saturday.json(),
+  );
   // Ort der Meldung beim Anlegen: Ein spaeterer Standortwechsel verschiebt die
   // Frist alter Meldungen nicht (4. Juni 2026 ist Fronleichnam in BY, nicht in HH).
   const corpus = await post('/api/absences/sick-notes', { employee_id: emp, date_from: '2026-06-01', date_to: '2026-06-05' });
@@ -2405,6 +2415,30 @@ check('Kalender-Teamfilter', calFiltered.json().employees.length === 2);
       afterMove.place_region === 'BY' &&
       hamburgNote.json().sick_note?.place_region === 'HH',
     { corpus: corpus.json(), afterMove, hamburgNote: hamburgNote.json() },
+  );
+  // Bestand vor Migration 212: 213 haelt den Ort aus dem Standort fest, ohne
+  // Standort bleibt der Vermerk leer (Firmenvorgabe).
+  const { absencesMigrations } = await import('../../db/migrations/200_absences.js');
+  const backfill = absencesMigrations.find((m) => m.name === '213_sick_note_place_backfill');
+  const ohneStandort = Number(insertEmp.run('Udo', 'Ohnestandort', '2025-01-01', 30, null, 1, null).lastInsertRowid);
+  const udoNote = await post('/api/absences/sick-notes', { employee_id: ohneStandort, date_from: '2026-08-03', date_to: '2026-08-04' });
+  db.prepare('UPDATE sick_notes SET place_country = NULL, place_region = NULL WHERE id IN (?, ?)').run(
+    corpus.json().sick_note?.id,
+    udoNote.json().sick_note?.id,
+  );
+  db.exec(backfill?.sql ?? '');
+  const placeOf = (id: number) =>
+    db.prepare('SELECT place_country, place_region FROM sick_notes WHERE id = ?').get(id) as {
+      place_country: string | null;
+      place_region: string | null;
+    };
+  const corpusPlace = placeOf(corpus.json().sick_note?.id);
+  const udoPlace = placeOf(udoNote.json().sick_note?.id);
+  check(
+    'AU-Regel: Migration 213 haelt den Ort des Bestands aus dem Standort fest, ohne Standort leer',
+    corpusPlace.place_country === 'DE' && corpusPlace.place_region === 'HH' &&
+      udoPlace.place_country === null && udoPlace.place_region === null,
+    { corpusPlace, udoPlace },
   );
   const other = await post('/api/absences/types', {
     name: 'Kur', category: 'sonder', paid: true, affects_balance: false, requires_proof: true,

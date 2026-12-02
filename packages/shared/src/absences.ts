@@ -255,11 +255,12 @@ export const SICK_NOTE_CERTIFICATE_STATE_LABELS: Record<SickNoteCertificateState
  * `proof_from_day` reicht. Fällig am ersten Tag, ab dem er verlangt ist,
  * frühestens am ersten Tag der Meldung selbst (eine Folgebescheinigung
  * braucht ihren Nachweis ab ihrem Beginn). Fällt dieser Tag auf einen Tag,
- * an dem im Betrieb nicht gearbeitet wird (`isOff`: Wochenende, Feiertag,
- * Betriebsruhe), rückt die Frist auf den nächsten Arbeitstag (§ 5 Abs. 1
- * EFZG: „an dem darauffolgenden Arbeitstag“, gemeint ist der Arbeitstag im
- * Betrieb, nicht der persönliche; freie Tage einer Teilzeitkraft schieben
- * die Frist deshalb nicht). Eine einzige Regel für HR-Liste, fehlende
+ * an dem im Betrieb nicht gearbeitet wird (`isOff`: Wochenende, außer an
+ * Tagen der Arbeitswoche der Person, Feiertag, Betriebsruhe), rückt die
+ * Frist auf den nächsten Arbeitstag (§ 5 Abs. 1 EFZG: „an dem
+ * darauffolgenden Arbeitstag“, gemeint ist der Arbeitstag im Betrieb, nicht
+ * der persönliche; freie Wochentage einer Teilzeitkraft schieben die Frist
+ * deshalb nicht). Eine einzige Regel für HR-Liste, fehlende
  * Nachweise, Dashboard und Portal.
  */
 export function sickNoteCertificateDue(
@@ -272,7 +273,7 @@ export function sickNoteCertificateDue(
   const required = type.requires_proof === 1 && daysBetweenIso(chain.from, chain.to) + 1 >= fromDay;
   const firstDue = addDaysIso(chain.from, fromDay - 1);
   let due = firstDue > note.date_from ? firstDue : note.date_from;
-  // Höchstens zehn Jahre weit: eine Arbeitswoche ganz ohne Tage hält so nicht an.
+  // Höchstens zehn Jahre weit: ein `isOff`, das jeden Tag ablehnt, hält so nicht an.
   for (let i = 0; isOff && i < 3660 && isOff(due); i++) due = addDaysIso(due, 1);
   return { required, due };
 }
@@ -465,7 +466,8 @@ export function longAbsenceText(a: LongAbsence): string {
  * Frist (`certificate_due_date`), Pflicht und Stand nach der Regel, die die
  * Meldung trägt (`requires_proof`, `proof_from_day`: die Regel ihrer Art beim
  * Anlegen), der AU-Kette (`chain`, ohne Kette die Meldung selbst) und den
- * freien Tagen der Person (`isOff`, siehe sickNoteCertificateDue). HR-Liste,
+ * Tagen, an denen im Betrieb nicht gearbeitet wird (`isOff`, siehe
+ * sickNoteCertificateDue). HR-Liste,
  * fehlende Nachweise und Portal rechnen so.
  */
 export function sickNoteCertificate(

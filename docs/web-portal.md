@@ -109,7 +109,7 @@ Berechtigungsprüfung** sind damit in HR-Erfassung und Portal identisch):
 | `POST /api/me/leave-requests/:id/cancel` | `routes.ts` | Eigenen offenen Antrag zurückziehen |
 | `GET /api/me/leave-balance` | `routes.ts` | Eigener Urlaubssaldo |
 | `GET /api/me/leave-preview` | `routes.ts` | Live-Vorschau der gezählten Tage |
-| `GET/POST /api/me/sick-notes` | `routes.ts` | Krankmeldungen (AU-Frist und Stand nach der Regel der Art, `withSickNoteCertificate`) |
+| `GET/POST /api/me/sick-notes` | `routes.ts` | Krankmeldungen (AU-Frist und Stand nach der Regel der Meldung, beim Anlegen aus der Art übernommen, `withSickNoteCertificate`) |
 | `GET /api/me/salary` · `/salary/history` · `/bonuses` · `/freelancer` | `salaryRoutes.ts` | Eigene Vergütung |
 | `GET /api/me/org-chart` | `orgRoutes.ts` | Personen-Organigramm (`buildOrgChart()`, projiziert auf Name, Titel, Zuordnung, Foto) |
 | `GET /api/me/org-tree` | `orgRoutes.ts` | Abteilungsbaum (`buildOrgTree()`), Abteilungsfilter des Kalenders |
