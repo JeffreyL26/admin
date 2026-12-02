@@ -38,7 +38,7 @@ export function resetForReseed(): void {
     'salary_change_requests', 'salary_components', 'feedback_actions',
     'feedback_meetings', 'training_registrations', 'trainings', 'role_skill_profiles',
     'employee_skills', 'skills', 'reviews', 'review_templates',
-    'review_cycles', 'goals', 'sick_notes', 'absence_requests', 'company_closures',
+    'review_cycles', 'goals', 'sick_notes', 'absence_requests', 'leave_carryovers', 'company_closures',
     'documents', 'contracts', 'employee_qualifications', 'employee_equipment',
     // Verwaltung (onboarding_task_templates bleibt, da per Migration geseedet)
     'onboarding_tasks', 'onboarding_processes', 'hr_templates',

@@ -349,6 +349,31 @@ export function isValidSvNummer(raw: string): boolean {
   return sum % 10 === Number(m[4]);
 }
 
+/** Krankenversichertennummer ohne Leerzeichen, Buchstabe gross. */
+export function normalizeKvnr(v: string): string {
+  return v.replace(/\s+/g, '').toUpperCase();
+}
+
+/**
+ * Krankenversichertennummer (unveraenderlicher Teil, wie auf der
+ * Gesundheitskarte): 1 Buchstabe, 8 Ziffern, 1 Pruefziffer. Fuer die
+ * Pruefziffer steht der Buchstabe als zweistellige Position im Alphabet
+ * (A = 01); die zehn Ziffern werden abwechselnd mit 1 und 2 gewichtet, die
+ * Quersummen der Produkte addiert, der Rest zu 10 ist die Pruefziffer.
+ */
+export function isValidKvnr(raw: string): boolean {
+  const kvnr = normalizeKvnr(raw);
+  const m = /^([A-Z])(\d{8})(\d)$/.exec(kvnr);
+  if (!m) return false;
+  const digits = `${String(m[1]!.charCodeAt(0) - 64).padStart(2, '0')}${m[2]}`;
+  let sum = 0;
+  for (let i = 0; i < 10; i++) {
+    const product = Number(digits[i]) * (i % 2 === 0 ? 1 : 2);
+    sum += Math.floor(product / 10) + (product % 10);
+  }
+  return sum % 10 === Number(m[3]);
+}
+
 /**
  * Steuerliche Identifikationsnummer: 11 Ziffern, erste nicht 0, unter den
  * ersten zehn kommt genau eine Ziffer mehrfach vor (zwei- oder dreimal), die

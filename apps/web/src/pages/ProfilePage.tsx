@@ -205,8 +205,8 @@ export function ProfilePage() {
       <header className="portal-page-header">
         <h1 className="portal-title">Ihr Profil</h1>
         <p className="portal-subtitle">
-          Diese Daten führt Ihre Personalabteilung. Anschrift, private Erreichbarkeit, Krankenkasse
-          und Bankverbindung können Sie unter{' '}
+          Diese Daten führt Ihre Personalabteilung. Anschrift, private Erreichbarkeit, Krankenkasse,
+          Krankenversicherungsnummer und Bankverbindung können Sie unter{' '}
           <Link to="/stammdaten">Stammdaten</Link> selbst zur Änderung beantragen; alles Übrige
           melden Sie bitte direkt der Personalabteilung.
         </p>
@@ -334,6 +334,7 @@ export function ProfilePage() {
                 <Row label="Name" value={`${profile.first_name} ${profile.last_name}`} />
                 <Row label="Geburtsdatum" value={profile.birth_date ? formatDate(profile.birth_date) : null} />
                 <Row label="Krankenkasse" value={profile.health_insurance} />
+                <Row label="Krankenversicherungsnummer" value={profile.health_insurance_number} />
               </div>
             )}
           </Card>

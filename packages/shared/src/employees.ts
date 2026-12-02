@@ -413,6 +413,8 @@ export interface EmployeeDto extends EmployeeLiteDto {
   child_allowances: number | null;
   social_security_number: string | null;
   health_insurance: string | null;
+  /** Krankenversichertennummer (Gesundheitskarte), geprüft mit isValidKvnr (datev.ts). */
+  health_insurance_number: string | null;
   manager_id: number | null;
   hire_date: string | null;
   exit_date: string | null;
@@ -985,7 +987,7 @@ export interface EmployeeSelfEditableField {
   field: string;
   label: string;
   group: 'adresse' | 'kontakt' | 'versicherung' | 'bank';
-  input: 'text' | 'email' | 'tel' | 'zip' | 'iban' | 'bic';
+  input: 'text' | 'email' | 'tel' | 'zip' | 'iban' | 'bic' | 'kvnr';
   maxLength: number;
   /**
    * Der Klartext geht NIE ins Portal zurück (nur an die Personalabteilung).
@@ -1004,6 +1006,14 @@ export const EMPLOYEE_SELF_EDITABLE_FIELDS: readonly EmployeeSelfEditableField[]
   { field: 'private_phone', label: 'Telefon (privat)', group: 'kontakt', input: 'tel', maxLength: 40 },
   { field: 'private_email', label: 'E-Mail (privat)', group: 'kontakt', input: 'email', maxLength: 120 },
   { field: 'health_insurance', label: 'Krankenkasse', group: 'versicherung', input: 'text', maxLength: 120 },
+  {
+    field: 'health_insurance_number',
+    label: 'Krankenversicherungsnummer',
+    group: 'versicherung',
+    input: 'kvnr',
+    maxLength: 10,
+    hint: 'Steht auf der Gesundheitskarte: ein Buchstabe und neun Ziffern.',
+  },
   {
     field: 'iban',
     label: 'IBAN',

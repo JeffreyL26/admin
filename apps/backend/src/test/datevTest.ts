@@ -18,6 +18,7 @@ import {
   issuesForFile,
   isValidBeraterNr,
   isValidIban,
+  isValidKvnr,
   isValidMandantenNr,
   isValidSteuerId,
   isValidSvNummer,
@@ -47,6 +48,11 @@ check('IBAN zu kurz ungueltig', !isValidIban('DE0212'));
 check('SV-Nummer gueltig (Beispiel 15 070649 C 103)', isValidSvNummer('15 070649 C 103'));
 check('SV-Nummer mit falscher Pruefziffer ungueltig', !isValidSvNummer('15070649C104'));
 check('SV-Nummer ohne Buchstaben ungueltig', !isValidSvNummer('150706491103'));
+check('KVNR gueltig (A123456780)', isValidKvnr('A123456780'));
+check('KVNR mit Leerzeichen und kleinem Buchstaben gueltig', isValidKvnr(' a 12345678 0 '));
+check('KVNR mit falscher Pruefziffer ungueltig', !isValidKvnr('A123456781'));
+check('KVNR zu kurz ungueltig', !isValidKvnr('A12345678'));
+check('KVNR ohne Buchstaben ungueltig', !isValidKvnr('1123456780'));
 check('Steuer-ID gueltig (86095742719)', isValidSteuerId('86095742719'));
 check('Steuer-ID mit Schraegstrichen gueltig', isValidSteuerId('86 095 742 719'));
 check('Steuer-ID mit falscher Pruefziffer ungueltig', !isValidSteuerId('86095742710'));

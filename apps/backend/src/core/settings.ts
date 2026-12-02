@@ -14,6 +14,13 @@ export interface CompanySettings {
   defaultBundesland: string;
   /** Verfallsdatum für Resturlaub aus dem Vorjahr, Format "MM-TT". */
   carryoverDeadline: string;
+  /**
+   * Erstes Jahr der Urlaubskonten: Davor kennt oHRganize keine Anträge, einen
+   * Übertrag in dieses Jahr rechnet es deshalb nicht (nur von Hand,
+   * leave_carryovers). Migration 215 setzt das Jahr der Inbetriebnahme; ohne
+   * Eintrag gilt dasselbe (leaveAccountsFromYear in absences/service.ts).
+   */
+  leaveAccountsFromYear: number | null;
   /** Mindestteilnehmerzahl, bevor Umfrageergebnisse angezeigt werden. */
   surveyMinParticipants: number;
   /**
@@ -57,6 +64,7 @@ const defaults: CompanySettings = {
   companyName: 'oHRganize GmbH',
   defaultBundesland: 'BY',
   carryoverDeadline: '03-31',
+  leaveAccountsFromYear: null,
   surveyMinParticipants: 5,
   portalShowOthersSickness: true,
   fullTimeWeeklyHours: 40,

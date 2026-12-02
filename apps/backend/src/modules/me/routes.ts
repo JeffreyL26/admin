@@ -100,7 +100,7 @@ export const meModule: FastifyPluginAsync = async (app) => {
         `SELECT e.id, e.first_name, e.last_name, e.email, e.phone, e.birth_date,
                 e.private_street, e.private_zip, e.private_city, e.private_phone, e.private_email,
                 e.employee_type, e.job_title, e.hire_date, e.weekly_hours, e.annual_leave_days,
-                e.health_insurance,
+                e.health_insurance, e.health_insurance_number,
                 e.nationality, e.further_nationalities, e.residence_permit, e.residence_permit_until,
                 e.highest_degree, e.degree_field,
                 -- Probezeit der aktuellen Vertragsversion (nur das Ende, keine

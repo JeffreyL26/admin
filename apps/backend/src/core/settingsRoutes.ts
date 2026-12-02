@@ -15,10 +15,11 @@ import {
 import { VARIANT } from '@variant-manifest';
 import { getDb, inTransaction } from '../db/db.js';
 import { badRequest, parse } from './errors.js';
+import { isValidIsoDate } from './dates.js';
 import { getAllSettings, setSetting } from './settings.js';
 import { holidaysForYear } from './holidays.js';
 import { audit } from './audit.js';
-import { recountUpcomingRequests } from '../modules/absences/service.js';
+import { leaveAccountsFromYear, recountUpcomingRequests } from '../modules/absences/service.js';
 
 function employeesWithoutLocation(): number[] {
   return (
@@ -37,8 +38,16 @@ function countryFromQuery(raw: string | undefined): CountryCode {
   return raw;
 }
 
+/**
+ * Einstellungen für die Clients: `leaveAccountsFromYear` immer als das Jahr,
+ * mit dem der Saldo rechnet (ohne Eintrag das Jahr der Inbetriebnahme).
+ */
+function settingsView() {
+  return { ...getAllSettings(), leaveAccountsFromYear: leaveAccountsFromYear() };
+}
+
 export async function settingsRoutes(app: FastifyInstance): Promise<void> {
-  app.get('/api/settings', async () => ({ settings: getAllSettings() }));
+  app.get('/api/settings', async () => ({ settings: settingsView() }));
 
   app.put('/api/settings', async (req) => {
     const body = parse(
@@ -53,7 +62,22 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
             message: `Unbekannte Region für ${COUNTRY_LABELS[VARIANT.country]}`,
           })
           .optional(),
-        carryoverDeadline: z.string().regex(/^\d{2}-\d{2}$/).optional(),
+        // Stichtag als MM-TT, den es in JEDEM Jahr gibt: Ein 29. Februar
+        // fiele in drei von vier Jahren auf kein Datum, und der Vergleich
+        // mit dem Datum von heute ginge still daneben.
+        carryoverDeadline: z
+          .string()
+          .regex(/^\d{2}-\d{2}$/, 'Stichtag als MM-TT')
+          .refine((v) => isValidIsoDate(`2001-${v}`), { message: 'Diesen Tag gibt es nicht in jedem Jahr' })
+          .optional(),
+        // Erstes Jahr der Urlaubskonten (absences/service.ts computeBalance):
+        // Übertrag aus der Zeit davor nur von Hand je Person.
+        leaveAccountsFromYear: z
+          .number()
+          .int('Jahr als ganze Zahl')
+          .min(2000, 'Jahr zwischen 2000 und 2100')
+          .max(2100, 'Jahr zwischen 2000 und 2100')
+          .optional(),
         surveyMinParticipants: z.number().int().min(2).optional(),
         portalShowOthersSickness: z.boolean().optional(),
         fullTimeWeeklyHours: z.number().min(1).max(60).multipleOf(0.5).optional(),
@@ -75,7 +99,7 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
         ...(recounted.length ? { recounted_requests: recounted } : {}),
       });
     });
-    return { settings: getAllSettings() };
+    return { settings: settingsView() };
   });
 
   /**
@@ -137,7 +161,7 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
       }
       audit(req, 'update', 'settings', undefined, body);
     });
-    return { settings: getAllSettings() };
+    return { settings: settingsView() };
   });
 
   /**

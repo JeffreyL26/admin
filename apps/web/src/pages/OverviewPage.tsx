@@ -1,12 +1,15 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   PORTAL_ABSENCE_CAPTURE,
+  balanceCalculation,
   entitlementPartLabels,
   entitlementProrationNote,
+  type AbsenceBalance,
   type AbsenceRequest,
   type MeCalendarEmployee,
 } from '@ohrganize/shared';
+import { Tooltip } from '../components/Tooltip';
 import { useMyBalance, useMyCalendar, useMyChangeRequests, useMyProfile, useMyRequests } from '../api/hooks';
 import { useAuth } from '../auth/AuthContext';
 import { Card, ChangeStatusChip, EmptyState, LoadError, Skeleton, SkeletonRows, StatusChip } from '../components/ui';
@@ -19,6 +22,35 @@ import {
 } from '../lib/format';
 
 const STYLES = Object.keys(DASHBOARD_STYLE_LABELS) as DashboardStyle[];
+
+/** Rechnung hinter dem Resturlaub (Spiegel von BalanceCalculationTip der Desktop-App). */
+function BalanceCalculationTip({ balance }: { balance: AbsenceBalance }) {
+  const { rows, notes } = balanceCalculation(balance, formatDays);
+  return (
+    <>
+      <span className="pt-tooltip__title">Resturlaub {balance.year}</span>
+      <span className="pt-tooltip__calc">
+        {rows.map((r) => {
+          const sum = r.sign === '=' ? ' pt-tooltip__calc-sum' : '';
+          return (
+            <Fragment key={r.label}>
+              <span className={sum || undefined}>
+                {r.sign && r.sign !== '=' ? `${r.sign} ` : ''}
+                {r.label}
+              </span>
+              <span className={`pt-tooltip__calc-num${sum}`}>{formatDays(r.value)}</span>
+            </Fragment>
+          );
+        })}
+      </span>
+      {notes.map((n) => (
+        <span key={n} className="pt-tooltip__line">
+          {n}
+        </span>
+      ))}
+    </>
+  );
+}
 
 function BalanceCard() {
   const year = Number(todayIso().slice(0, 4));
@@ -52,7 +84,12 @@ function BalanceCard() {
   return (
     <Card title={`Urlaubskonto ${year}`} accent="--org-1">
       <div className="row" style={{ alignItems: 'baseline', gap: 12 }}>
-        <span className="pt-big">{formatDays(balance.remaining)}</span>
+        {/* Die Rechnung hinter der Zahl steht im Tooltip (balanceCalculation, wie in der Desktop-App). */}
+        <Tooltip content={<BalanceCalculationTip balance={balance} />}>
+          <span className="pt-big" tabIndex={0}>
+            {formatDays(balance.remaining)}
+          </span>
+        </Tooltip>
         <span style={{ color: 'var(--text-secondary)' }}>
           {balance.remaining === 1 ? 'Tag verfügbar' : 'Tage verfügbar'}
         </span>
@@ -91,8 +128,8 @@ function BalanceCard() {
       </div>
       {balance.carryover_expired && (
         <p className="pt-alert pt-alert--info" style={{ marginTop: 16 }}>
-          Ein Teil Ihres Resturlaubs aus dem Vorjahr ist zum Stichtag verfallen. Details kennt Ihre
-          Personalabteilung.
+          Ein Teil Ihres Resturlaubs aus dem Vorjahr ist zum Stichtag verfallen. Wie viel, zeigt die
+          Rechnung an der Zahl oben.
         </p>
       )}
       <div className="row" style={{ marginTop: 20 }}>

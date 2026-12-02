@@ -293,7 +293,7 @@ export function RequestDialog({ open, onClose }: { open: boolean; onClose: () =>
     </Modal>
     <ConfirmDialog
       open={balanceWarning !== null}
-      title="Urlaubssaldo wird überzogen"
+      title="Resturlaub reicht nicht aus"
       message={balanceWarning ? balanceExceededQuestion(balanceWarning, 'erfassen') : ''}
       confirmLabel="Trotzdem erfassen"
       danger={false}

@@ -22,6 +22,13 @@ export function eachDay(from: string, to: string): string[] {
   return days;
 }
 
+/**
+ * Form UND Kalender: Date.parse allein nimmt '2026-02-31' an (rechnet auf den
+ * 3. März weiter, gemessen unter Node 26), deshalb der Vergleich mit dem
+ * zurückgerechneten Datum.
+ */
 export function isValidIsoDate(s: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const ms = Date.parse(`${s}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === s;
 }

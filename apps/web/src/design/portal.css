@@ -2241,6 +2241,25 @@ button {
 .pt-tooltip__line {
   opacity: 0.88;
 }
+/* Rechnung im Tooltip (Urlaubskonto, wie .hm-tooltip__calc der Desktop-App). */
+.pt-tooltip__calc {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 18px;
+  row-gap: 1px;
+  margin: 3px 0 1px;
+}
+.pt-tooltip__calc-num {
+  text-align: right;
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
+}
+.pt-tooltip__calc-sum {
+  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 1px solid color-mix(in srgb, var(--tooltip-text) 35%, transparent);
+  font-weight: 650;
+}
 @keyframes pt-tooltip-in {
   from {
     opacity: 0;

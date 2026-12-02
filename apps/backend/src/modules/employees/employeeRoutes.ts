@@ -217,7 +217,7 @@ const SEARCH_FIELDS = [
   'e.email', 'e.private_email', 'e.phone', 'e.private_phone',
   'e.private_street', 'e.private_zip', 'e.private_city',
   'e.job_title', 'e.iban', 'e.tax_id', 'e.social_security_number',
-  'e.health_insurance', 'd.name', 't.name', 'l.name', 'l.city',
+  'e.health_insurance', 'e.health_insurance_number', 'd.name', 't.name', 'l.name', 'l.city',
 ];
 
 /**
@@ -457,7 +457,7 @@ const CSV_COLUMNS = [
   'id', 'personnel_number', 'first_name', 'last_name', 'email', 'phone', 'birth_date',
   'private_street', 'private_zip', 'private_city', 'private_phone', 'private_email',
   'iban', 'bic', 'tax_id', 'tax_class', 'church_tax', 'child_allowances',
-  'social_security_number', 'health_insurance',
+  'social_security_number', 'health_insurance', 'health_insurance_number',
   'employee_type', 'status', 'job_title',
   'department_name', 'team_name', 'location_name', 'manager_name',
   'hire_date', 'exit_date', 'weekly_hours', 'annual_leave_days',

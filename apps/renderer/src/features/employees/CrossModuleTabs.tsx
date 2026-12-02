@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { CalendarDays, ExternalLink, Receipt, Wallet } from 'lucide-react';
+import { Calculator, CalendarDays, ExternalLink, Receipt, Wallet } from 'lucide-react';
 import {
   ABSENCE_STATUS_LABELS,
   entitlementPartLabels,
@@ -20,6 +20,8 @@ import { Badge, Card, EmptyState, Spinner, StatCard } from '../../components/ui'
 import { Select } from '../../components/Select';
 import { backToState } from '../../lib/backTo';
 import { DaysCounted } from '../absences/DaysCounted';
+import { BalanceCalculationTip } from '../absences/BalanceCalculation';
+import { Tooltip } from '../../components/Tooltip';
 import { LOCALE } from '../../lib/locale';
 
 /**
@@ -83,7 +85,16 @@ export function EmployeeAbsenceTab({ employeeId }: { employeeId: number }) {
         />
         <StatCard label="Genommen" value={balance ? balance.taken : '—'} />
         <StatCard label="Verplant" value={balance ? balance.planned : '—'} />
-        <StatCard label="Rest" value={balance ? balance.remaining : '—'} />
+        {/* Die Rechnung hinter dem Rest steht im Tooltip (balanceCalculation). */}
+        <Tooltip content={balance ? <BalanceCalculationTip balance={balance} /> : null}>
+          <div tabIndex={balance ? 0 : undefined} style={{ display: 'grid' }}>
+            <StatCard
+              label="Rest"
+              value={balance ? balance.remaining : '—'}
+              icon={balance ? <Calculator size={15} /> : undefined}
+            />
+          </div>
+        </Tooltip>
       </div>
 
       {balance?.breakdown && <BalanceBreakdown balance={balance} breakdown={balance.breakdown} />}

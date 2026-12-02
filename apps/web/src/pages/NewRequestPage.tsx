@@ -5,7 +5,7 @@ import { useCreateRequest, useLeavePreview, useLeaveTypes, useMyBalance } from '
 import { useAuth } from '../auth/AuthContext';
 import { Card, Field, Skeleton } from '../components/ui';
 import { useToast } from '../components/Toast';
-import { formatDays, todayIso } from '../lib/format';
+import { formatDate, formatDays, todayIso } from '../lib/format';
 import { apiErrorMessage, PORTAL_READ_ONLY_NOTICE } from '../lib/license';
 import { Select } from '../components/Select';
 
@@ -55,9 +55,17 @@ export function NewRequestPage() {
   // Jahresuebergreifend prueft das Backend je Kalenderjahr; eine Differenz
   // gegen den Saldo EINES Jahres waere hier falsch.
   const spansYears = !!dateFrom && !!dateTo && dateFrom.slice(0, 4) !== dateTo.slice(0, 4);
+  // Übertrag, der zum Stichtag verfällt, deckt keine Tage danach: Liegt der
+  // ganze Antrag nach dem Stichtag, zählt er nicht mit; reicht der Antrag nur
+  // über den Stichtag hinaus, nennt ein Hinweis die Grenze (die Aufteilung
+  // der Tage kennt das Portal nicht, das Backend prüft sie genau).
+  const expiring = balance?.carryover_expiring ?? 0;
+  const deadline = balance?.carryover_deadline;
+  const pastDeadline = expiring > 0 && !!deadline && !!dateTo && dateTo > deadline;
+  const whollyAfterDeadline = pastDeadline && !!dateFrom && dateFrom > deadline!;
   const remainingAfter =
     balance && days !== undefined && selectedType?.affects_balance === 1 && !spansYears
-      ? balance.remaining - days
+      ? Math.round((balance.remaining - days - (whollyAfterDeadline ? expiring : 0)) * 100) / 100
       : null;
 
   const rangeInvalid = !!dateFrom && !!dateTo && dateTo < dateFrom;
@@ -242,6 +250,13 @@ export function NewRequestPage() {
                       <strong style={remainingAfter < 0 ? { color: 'var(--danger)' } : undefined}>
                         {formatDays(remainingAfter)} Tage
                       </strong>
+                    </p>
+                  )}
+                  {remainingAfter !== null && pastDeadline && (
+                    <p style={{ marginTop: 4 }}>
+                      {formatDays(expiring)} Tage Übertrag aus {year - 1} gelten nur bis{' '}
+                      {formatDate(deadline!)}
+                      {whollyAfterDeadline ? ' und sind oben nicht mitgerechnet.' : ', für Tage danach zählen sie nicht.'}
                     </p>
                   )}
                   {selectedType && selectedType.requires_approval === 0 && (

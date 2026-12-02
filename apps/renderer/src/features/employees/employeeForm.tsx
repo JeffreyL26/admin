@@ -64,6 +64,7 @@ export interface EmployeeFormState {
   child_allowances: string;
   social_security_number: string;
   health_insurance: string;
+  health_insurance_number: string;
   employee_type: EmployeeType;
   status: EmployeeStatus;
   job_title: string;
@@ -123,6 +124,7 @@ export const EMPTY_EMPLOYEE_FORM: EmployeeFormState = {
   child_allowances: '',
   social_security_number: '',
   health_insurance: '',
+  health_insurance_number: '',
   employee_type: 'vollzeit',
   status: 'aktiv',
   job_title: '',
@@ -175,6 +177,7 @@ export function employeeToForm(e: EmployeeRow): EmployeeFormState {
     child_allowances: e.child_allowances !== null && e.child_allowances !== undefined ? String(e.child_allowances) : '',
     social_security_number: e.social_security_number ?? '',
     health_insurance: e.health_insurance ?? '',
+    health_insurance_number: e.health_insurance_number ?? '',
     employee_type: e.employee_type,
     status: e.status,
     job_title: e.job_title ?? '',
@@ -269,6 +272,7 @@ export function formToPayload(f: EmployeeFormState, base?: EmployeeFormState): R
     child_allowances: num(f.child_allowances),
     social_security_number: str(f.social_security_number),
     health_insurance: str(f.health_insurance),
+    health_insurance_number: str(f.health_insurance_number),
     employee_type: f.employee_type,
     status: f.status,
     job_title: str(f.job_title),
@@ -1011,6 +1015,16 @@ export function FinanceFields({ form, set }: { form: EmployeeFormState; set: Set
           value={form.health_insurance}
           disabled={isFreelancer}
           onChange={(e) => set({ health_insurance: e.target.value })}
+        />
+      </Field>
+      <Field label="Krankenversicherungsnummer" hint="Von der Gesundheitskarte: ein Buchstabe und neun Ziffern">
+        <input
+          className="hm-input"
+          value={form.health_insurance_number}
+          disabled={isFreelancer}
+          maxLength={14}
+          spellCheck={false}
+          onChange={(e) => set({ health_insurance_number: e.target.value })}
         />
       </Field>
     </div>
