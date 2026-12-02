@@ -306,4 +306,16 @@ export const absencesMigrations: Migration[] = [
                                JOIN absence_types t ON t.id = r.type_id WHERE r.id = sick_notes.absence_request_id);
     `,
   },
+  {
+    // Land und Region der Person beim Anlegen der Krankmeldung: Die Frist des
+    // Nachweises rueckt ueber die Feiertage DIESER Region
+    // (withSickNoteCertificate in absences/service.ts), ein spaeterer
+    // Standortwechsel ordnet abgeschlossene Meldungen nicht um. Bestand ohne
+    // Vermerk: der heutige Ort der Person.
+    name: '212_sick_note_place_snapshot',
+    sql: `
+      ALTER TABLE sick_notes ADD COLUMN place_country TEXT;
+      ALTER TABLE sick_notes ADD COLUMN place_region TEXT;
+    `,
+  },
 ];

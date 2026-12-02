@@ -28,7 +28,7 @@ import { StartAccountMissingError, resetForReseed } from './forceReset.js';
 import { storeFile } from '../core/files.js';
 import { RESPONSE_ID_LIMIT } from '../modules/communication/surveyService.js';
 import { probationEndFor } from '@ohrganize/shared';
-import { closureCoveredFlag, countAbsenceDays, regionForEmployee } from '../modules/absences/service.js';
+import { closureCoveredFlag, countAbsenceDays, regionForEmployee, sickNotePlaceOf } from '../modules/absences/service.js';
 import { periodForDate, shiftPeriod } from '@ohrganize/shared';
 
 const FORCE = process.argv.includes('--force');
@@ -528,28 +528,50 @@ inTransaction(() => {
   req(CC, tUrlaub, '2026-07-06', '2026-07-10', 'storniert');
   req(AM1, tHochzeit, '2026-06-12', '2026-06-12', 'genehmigt', { comment: 'Eigene Hochzeit' });
 
+  // Regel der Art und Ort der Person beim Anlegen, wie die Erfassung sie
+  // festhaelt (Migrationen 211 und 212); sonst folgten abgeschlossene
+  // Demo-Meldungen jeder Aenderung der Art.
+  const sickSnapshot = (requestId: number) => {
+    const row = db
+      .prepare(
+        `SELECT r.employee_id, t.requires_proof, t.proof_from_day
+         FROM absence_requests r JOIN absence_types t ON t.id = r.type_id WHERE r.id = ?`,
+      )
+      .get(requestId) as { employee_id: number; requires_proof: number; proof_from_day: number | null };
+    const [placeCountry, placeRegion] = sickNotePlaceOf(row.employee_id);
+    return {
+      rule_requires_proof: row.requires_proof,
+      rule_proof_from_day: row.proof_from_day,
+      place_country: placeCountry,
+      place_region: placeRegion,
+    };
+  };
   // Krankheit: abgeschlossen mit AU
   const sickDone = req(DEV2, tKrank, '2026-05-04', '2026-05-08', 'genehmigt');
   insert('sick_notes', {
+    ...sickSnapshot(sickDone),
     absence_request_id: sickDone, certificate_due_date: '2026-05-06', received_date: '2026-05-05',
     certificate_file_id: demoFile('AU_Kowalczyk_Mai.txt', 'Arbeitsunfähigkeitsbescheinigung (Demo)'),
   });
   // Kind krank
   const sickChild = req(TLF, tKind, '2026-06-18', '2026-06-19', 'genehmigt');
   insert('sick_notes', {
+    ...sickSnapshot(sickChild),
     absence_request_id: sickChild, certificate_due_date: '2026-06-20', received_date: '2026-06-19', child_sick: 1,
     certificate_file_id: demoFile('AU_Kind_Brandt.txt', 'Ärztliche Bescheinigung Kind (Demo)'),
   });
   // Laufende Krankheit OHNE AU — Frist 18.07. überschritten (Demo-Warnung)
   const sickOpen = req(SDR, tKrank, '2026-07-16', '2026-07-22', 'genehmigt');
-  insert('sick_notes', { absence_request_id: sickOpen, certificate_due_date: '2026-07-18' });
+  insert('sick_notes', { ...sickSnapshot(sickOpen), absence_request_id: sickOpen, certificate_due_date: '2026-07-18' });
   // Langzeitkrankheit > 42 Tage (Lohnfortzahlung endet — Payroll-Flag)
   const sickLong = req(MJ2, tKrank, '2026-05-20', '2026-07-31', 'genehmigt', { comment: 'Reha nach OP' });
   const sn1 = insert('sick_notes', {
+    ...sickSnapshot(sickLong),
     absence_request_id: sickLong, certificate_due_date: '2026-05-22', received_date: '2026-05-21',
     certificate_file_id: demoFile('AU_Kranz_1.txt', 'Erstbescheinigung (Demo)'),
   });
   insert('sick_notes', {
+    ...sickSnapshot(sickLong),
     absence_request_id: sickLong, certificate_due_date: '2026-06-22', received_date: '2026-06-20', follow_up_of_id: sn1,
     certificate_file_id: demoFile('AU_Kranz_2.txt', 'Folgebescheinigung (Demo)'),
   });

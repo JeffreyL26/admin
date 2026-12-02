@@ -44,15 +44,20 @@ Versionsabschnitt entsteht erst mit `scripts/release.mjs` (Tag, Manifest).
   dem 4. Krankheitstag" (gesetzliche Vorgabe nach Paragraf 5 EFZG, je Art
   aenderbar). Kuerzere Krankmeldungen brauchen keinen Nachweis und gelten
   nicht als ueberfaellig; die Frist ist dieser Tag der AU-Kette, und faellt
-  er auf einen freien Tag der Person (Wochenende, Feiertag, Betriebsruhe),
-  der Arbeitstag danach. Die Personalabteilung kann einen Nachweis ohne
+  er auf einen Tag, an dem im Betrieb nicht gearbeitet wird (Wochenende,
+  Feiertag, Betriebsruhe), der Arbeitstag danach. Freie Tage einer
+  Teilzeitkraft verschieben die Frist nicht (Paragraf 5 EFZG meint den
+  Arbeitstag im Betrieb). Die Personalabteilung kann einen Nachweis ohne
   Datei als "liegt vor" (eAU) oder "nicht noetig" vermerken.
   Krankmeldungsliste, fehlende Nachweise, Dashboard und Portal folgen der
   Regel; bestehende Krankmeldungen werden danach neu eingeordnet. Jede
   Krankmeldung behaelt die Regel ihres Anlegens (Migration
   `211_sick_note_rule_snapshot`): Eine spaetere Aenderung der Art gilt nur
-  fuer Krankmeldungen, die noch laufen. Eine Folgebescheinigung muss zur
-  selben Person und Art gehoeren.
+  fuer Krankmeldungen, die noch laufen (auch fuer eine, die durch ein
+  spaeteres Ende wieder laeuft). Ebenso behaelt sie den Ort der Person
+  (Migration `212_sick_note_place_snapshot`), ein Standortwechsel verschiebt
+  keine alte Frist. Eine Folgebescheinigung muss zur selben Person und Art
+  gehoeren.
 - **Geaendert:** Die Titelleiste zeigt den hellen Schriftzug der Website mit
   Bogen ueber dem HR statt des Textes (gleich hoch wie bisher, in allen vier
   Themes).

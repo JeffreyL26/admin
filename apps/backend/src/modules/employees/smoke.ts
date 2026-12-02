@@ -2488,6 +2488,18 @@ check(
     withOld.some((d) => d.id === quinn && d.kind === 'qualifikation' && d.label === 'Führerschein B'),
     withOld.filter((d) => d.id === quinn),
   );
+  // Ohne Erwerbsdatum ist die Reihenfolge unbekannt: Der aktuelle Eintrag
+  // (ohne Datum) loest einen danach nachgetragenen alten Kurs ab.
+  await call('POST', `/api/employees/${quinn}/qualifications`, { name: 'Staplerschein', valid_until: isoInDays(800) });
+  await call('POST', `/api/employees/${quinn}/qualifications`, {
+    name: 'Staplerschein', acquired_on: '2022-03-01', valid_until: isoInDays(-30),
+  });
+  const backfilled = (await call('GET', '/api/dashboard')).json().personnel_deadlines as { id: number; kind: string; label?: string }[];
+  check(
+    'Dashboard: nachgetragener alter Kurs gilt als erneuert, wenn ein Erwerbsdatum fehlt',
+    !backfilled.some((d) => d.id === quinn && d.kind === 'qualifikation' && d.label === 'Staplerschein'),
+    backfilled.filter((d) => d.id === quinn),
+  );
 
   // Vorschau: Signatur nennt Name und Typ; inline=1 nur fuer sichere Typen.
   const sign = async (id: number) => (await call('POST', `/api/files/${id}/sign`)).json() as {

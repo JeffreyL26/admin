@@ -320,7 +320,7 @@ paths:
     get:
       summary: Eigene Krankmeldungen einsehen (inkl. AU-Frist und Stand des Nachweises)
       responses:
-        "200": { description: "{ sick_notes } mit certificate_due_date, certificate_required und certificate_state wie in der HR-Liste, dazu requires_proof und proof_from_day der Art" }
+        "200": { description: "{ sick_notes } mit certificate_due_date, certificate_required und certificate_state wie in der HR-Liste, dazu requires_proof und proof_from_day der Meldung (beim Anlegen aus der Art uebernommen)" }
     post:
       summary: Krankmeldung einreichen (AU-Nachweis reicht die HR nach)
       responses:
