@@ -71,6 +71,7 @@ export interface MeProfile {
   weekly_hours: number | null;
   annual_leave_days: number | null;
   health_insurance: string | null;
+  health_insurance_number: string | null;
   /** Staatsangehörigkeit (ISO-2) und Aufenthaltstitel: lesend, Änderungen meldet die Person der HR. */
   nationality: string | null;
   /** Weitere Staatsangehörigkeiten "TR,US" (nationality.ts). */

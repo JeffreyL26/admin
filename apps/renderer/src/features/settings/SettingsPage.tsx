@@ -28,12 +28,28 @@ interface Settings {
   /** Regionscode (in DE ein Bundesland); Auswahl kommt aus /api/regions. */
   defaultBundesland: string;
   carryoverDeadline: string;
+  /**
+   * Erstes Jahr der Urlaubskonten; davor rechnet oHRganize keinen Übertrag.
+   * Fehlt nur bei einem älteren Server, dann bleibt das Feld ausgeblendet.
+   */
+  leaveAccountsFromYear?: number;
   surveyMinParticipants: number;
   /** Portal-Kalender: Krankheiten anderer (maskiert als „Abwesend“) anzeigen. */
   portalShowOthersSickness: boolean;
   /** Wochenstunden einer Vollzeitstelle (Spalte FTE der Gehaltsübersicht). */
   fullTimeWeeklyHours: number;
 }
+
+/** Felder dieser Seite, die PUT /api/settings bekommt (nur geänderte). */
+const PAGE_FIELDS = [
+  'companyName',
+  'defaultBundesland',
+  'carryoverDeadline',
+  'leaveAccountsFromYear',
+  'surveyMinParticipants',
+  'portalShowOthersSickness',
+  'fullTimeWeeklyHours',
+] as const satisfies readonly (keyof Settings)[];
 
 export function SettingsPage() {
   const toast = useToast();
@@ -57,22 +73,32 @@ export function SettingsPage() {
   });
   const regions = regionData?.regions ?? REGIONS;
   const [form, setForm] = useState<Settings | null>(null);
+  // Stand beim ersten Ändern: Gespeichert wird nur, was sich dagegen geändert
+  // hat, sonst überschriebe ein offenes Formular, was ein anderer
+  // Arbeitsplatz inzwischen an anderen Feldern gespeichert hat.
+  const [base, setBase] = useState<Settings | null>(null);
   const settings = form ?? data?.settings ?? null;
 
   const save = useMutation({
     // Nur die Felder dieser Seite: GET liefert auch die DATEV-Einstellungen
     // (/einstellungen/datev), die hier unangetastet bleiben.
-    mutationFn: (s: Settings) =>
-      api.put('/api/settings', {
-        companyName: s.companyName,
-        defaultBundesland: s.defaultBundesland,
-        carryoverDeadline: s.carryoverDeadline,
-        surveyMinParticipants: s.surveyMinParticipants,
-        portalShowOthersSickness: s.portalShowOthersSickness,
-        fullTimeWeeklyHours: s.fullTimeWeeklyHours,
-      }),
+    mutationFn: (s: Settings) => {
+      const changed: Partial<Settings> = {};
+      for (const key of PAGE_FIELDS) {
+        if (s[key] !== base?.[key]) Object.assign(changed, { [key]: s[key] });
+      }
+      if ('leaveAccountsFromYear' in changed && !Number.isInteger(changed.leaveAccountsFromYear)) {
+        throw new Error('Urlaubskonten ab: Bitte ein Jahr eintragen');
+      }
+      return api.put('/api/settings', changed);
+    },
     onSuccess: () => {
+      // Danach zeigt die Seite wieder den Stand des Servers.
+      setForm(null);
+      setBase(null);
       qc.invalidateQueries({ queryKey: ['settings'] });
+      // Stichtag und Kontenbeginn gehen in jeden Saldo ein.
+      qc.invalidateQueries({ queryKey: ['absences'] });
       toast.success('Einstellungen gespeichert');
     },
     onError: (e: Error) => toast.error(e.message),
@@ -100,7 +126,10 @@ export function SettingsPage() {
 
   if (isLoading || !settings) return <Spinner center />;
 
-  const set = (patch: Partial<Settings>) => setForm({ ...settings, ...patch });
+  const set = (patch: Partial<Settings>) => {
+    if (!form) setBase(settings);
+    setForm({ ...settings, ...patch });
+  };
 
   return (
     <>
@@ -139,6 +168,22 @@ export function SettingsPage() {
                 placeholder="03-31"
               />
             </Field>
+            {settings.leaveAccountsFromYear !== undefined && (
+              <Field
+                label="Urlaubskonten ab (Jahr)"
+                hint="Das erste Jahr, dessen Urlaubsanträge vollständig in oHRganize stehen; davor rechnet oHRganize keinen Übertrag. Resturlaub aus der Zeit davor tragen Sie je Person unter Abwesenheit, Anträge, Salden als Übertrag für dieses Jahr ein."
+              >
+                <input
+                  className="hm-input"
+                  type="number"
+                  min={2000}
+                  max={2100}
+                  step={1}
+                  value={Number.isFinite(settings.leaveAccountsFromYear) ? settings.leaveAccountsFromYear : ''}
+                  onChange={(e) => set({ leaveAccountsFromYear: e.target.valueAsNumber })}
+                />
+              </Field>
+            )}
             <Field
               label="Mindestteilnehmer Umfragen"
               hint="Anonymitätsschwelle für Ergebnisanzeige"

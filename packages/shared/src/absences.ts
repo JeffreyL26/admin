@@ -146,14 +146,82 @@ export interface AbsenceBalance {
   entitlement: number;
   /** Aufteilung des Anspruchs nach BUrlG (leaveEntitlement.ts). */
   entitlement_detail?: EntitlementDetail;
+  /** Nutzbarer Übertrag aus dem Vorjahr (nach dem Stichtag nur der bis dahin genommene Teil). */
   carryover: number;
   carryover_expired: boolean;
+  /** Übertrag zu Jahresbeginn, vor dem Verfall. */
+  carryover_initial: number;
+  /** Übertrag von Hand gesetzt (Abwesenheit, Saldenübersicht). */
+  carryover_manual: boolean;
+  /** Übertrag ohne Eintrag von Hand; null im ersten Jahr des Urlaubskontos. */
+  carryover_computed: number | null;
+  /** Teil des Übertrags, der zum Stichtag verfällt, wenn bis dahin nicht genommen oder verplant. */
+  carryover_expiring: number;
+  /** Verfallsstichtag dieses Jahres (YYYY-MM-DD). */
+  carryover_deadline: string;
   taken: number;
   planned: number;
+  /** Rest = Anspruch + Übertrag − Genommen − Verplant (computeBalance). */
   remaining: number;
   first_name?: string;
   last_name?: string;
   breakdown?: AbsenceBalanceBreakdown;
+}
+
+/** Eine Zeile der Saldo-Rechnung: Vorzeichen, Bezeichnung, Betrag (immer ≥ 0 außer beim Rest). */
+export interface BalanceCalculationRow {
+  sign: '' | '+' | '−' | '=';
+  label: string;
+  value: number;
+}
+
+/**
+ * Die Rechnung hinter dem Rest, für den Tooltip in Personalakte,
+ * Saldenübersicht und Portal: Anspruch + Übertrag − Genommen − Verplant =
+ * Rest, dazu Hinweise zum Übertrag (von Hand, verfallen, verfällt). Die
+ * Zeilen ergeben zusammen genau `remaining` (bis auf Rundung je Zeile auf
+ * zwei Stellen). Ohne Übertrag entfällt seine Zeile. Fehlende Felder (Antwort
+ * eines älteren Servers an die Desktop-App) ergeben nur weniger Hinweise.
+ */
+export function balanceCalculation(
+  b: Pick<
+    AbsenceBalance,
+    | 'year'
+    | 'entitlement'
+    | 'carryover'
+    | 'carryover_initial'
+    | 'carryover_manual'
+    | 'carryover_expired'
+    | 'carryover_expiring'
+    | 'carryover_deadline'
+    | 'taken'
+    | 'planned'
+    | 'remaining'
+  >,
+  fmt: (n: number) => string,
+): { rows: BalanceCalculationRow[]; notes: string[] } {
+  const initial = b.carryover_initial ?? b.carryover;
+  const expiring = b.carryover_expiring ?? 0;
+  const rows: BalanceCalculationRow[] = [{ sign: '', label: 'Anspruch', value: b.entitlement }];
+  if (b.carryover > 0 || initial > 0 || b.carryover_manual) {
+    rows.push({ sign: '+', label: `Übertrag aus ${b.year - 1}`, value: b.carryover });
+  }
+  rows.push({ sign: '−', label: 'Genommen', value: b.taken });
+  rows.push({ sign: '−', label: 'Verplant und beantragt', value: b.planned });
+  rows.push({ sign: '=', label: 'Rest', value: b.remaining });
+
+  const notes: string[] = [];
+  const deadline = b.carryover_deadline ? formatDate(b.carryover_deadline) : null;
+  if (b.carryover_manual) notes.push('Übertrag eingetragen, nicht gerechnet');
+  const lapsed = Math.round((initial - b.carryover) * 100) / 100;
+  if (b.carryover_expired && lapsed > 0) {
+    const when = deadline ? ` am ${deadline}` : '';
+    notes.push(`Übertrag ${fmt(initial)} · ${fmt(lapsed)}${when} verfallen`);
+  }
+  if (expiring > 0 && deadline) {
+    notes.push(`Übertrag gilt bis ${deadline} · ${fmt(expiring)} davon noch nicht verplant`);
+  }
+  return { rows, notes };
 }
 
 /**

@@ -365,4 +365,29 @@ export const absencesMigrations: Migration[] = [
       WHERE work_weekdays IS NULL AND work_days_per_week IS NULL;
     `,
   },
+  {
+    // Uebertrag des Resturlaubs (computeBalance): Vor dem ersten Jahr der
+    // Urlaubskonten kennt oHRganize keine Antraege; ohne diese Grenze galt das
+    // Vorjahr als ganz ungenutzt, und bis zum Verfallsstichtag genommene Tage
+    // verrechneten sich mit einem Uebertrag, den es nie gab. Das erste Jahr
+    // ist die Einstellung leaveAccountsFromYear, im Bestand das Jahr der
+    // Inbetriebnahme (installation.created_at). Den tatsaechlichen Resturlaub
+    // aus der Zeit davor, und jede andere Korrektur, traegt die HR je Person
+    // und Jahr ein (leave_carryovers: Uebertrag aus dem Vorjahr in dieses Jahr,
+    // vor dem Verfall; ersetzt den gerechneten Wert). Wer und wann steht im
+    // Audit-Log, deshalb keine Kontospalte.
+    name: '215_leave_carryovers',
+    sql: `
+      CREATE TABLE leave_carryovers (
+        employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+        year INTEGER NOT NULL,
+        days REAL NOT NULL CHECK (days >= 0),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (employee_id, year)
+      );
+      INSERT OR IGNORE INTO app_settings (key, value)
+        SELECT 'leaveAccountsFromYear', CAST(CAST(strftime('%Y', created_at, 'localtime') AS INTEGER) AS TEXT)
+        FROM installation WHERE id = 1;
+    `,
+  },
 ];

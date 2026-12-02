@@ -1,14 +1,15 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type {
-  AbsenceBalance,
-  AbsenceRequest,
-  AbsenceType,
-  CalendarConflict,
-  CalendarEmployee,
-  CompanyClosure,
-  LeavePreview,
-  SickNote,
-  SortState,
+import {
+  formatDate,
+  type AbsenceBalance,
+  type AbsenceRequest,
+  type AbsenceType,
+  type CalendarConflict,
+  type CalendarEmployee,
+  type CompanyClosure,
+  type LeavePreview,
+  type SickNote,
+  type SortState,
 } from '@ohrganize/shared';
 import { api } from '../../api/client';
 import { LOCALE } from '../../lib/locale';
@@ -18,6 +19,13 @@ export interface BalanceExceededDetails {
   year: number;
   remaining: number;
   requested_days: number;
+  /**
+   * Nur wenn Tage nach dem Stichtag allein der Übertrag deckte, der dann
+   * verfällt (assertBalanceCovers): Stichtag und was für Tage danach bleibt;
+   * `requested_days` sind dann die Tage nach dem Stichtag.
+   */
+  carryover_deadline?: string;
+  usable_after_deadline?: number;
 }
 
 /**
@@ -26,9 +34,17 @@ export interface BalanceExceededDetails {
  * `verb` benennt die bestätigende Aktion („erfassen“ bzw. „genehmigen“).
  */
 export function balanceExceededQuestion(details: BalanceExceededDetails, verb: string): string {
+  const fmt = (n: number) => n.toLocaleString(LOCALE);
+  if (details.carryover_deadline && details.usable_after_deadline !== undefined) {
+    return (
+      `Der Übertrag aus ${details.year - 1} gilt nur bis ${formatDate(details.carryover_deadline)}. ` +
+      `Für Tage danach bleiben ${fmt(details.usable_after_deadline)} Tage, ` +
+      `beantragt nach dem Stichtag ${fmt(details.requested_days)} Tage. Trotzdem ${verb}?`
+    );
+  }
   return (
-    `Restanspruch ${details.remaining.toLocaleString(LOCALE)} Tage im Jahr ${details.year}, ` +
-    `beantragt ${details.requested_days.toLocaleString(LOCALE)} Tage. Trotzdem ${verb}?`
+    `Restanspruch ${fmt(details.remaining)} Tage im Jahr ${details.year}, ` +
+    `beantragt ${fmt(details.requested_days)} Tage. Trotzdem ${verb}?`
   );
 }
 
@@ -137,7 +153,8 @@ export function useBalances(year: number) {
   return useQuery({
     queryKey: ['absences', 'balances', year],
     queryFn: () =>
-      api.get<{ balances: AbsenceBalance[]; carryover_deadline: string }>(
+      // accounts_from fehlt nur bei einem älteren Server.
+      api.get<{ balances: AbsenceBalance[]; carryover_deadline: string; accounts_from?: number }>(
         `/api/absences/balances/${year}`,
       ),
   });

@@ -12,6 +12,43 @@ Alles seit 1.0.0. Die Version bleibt 1.0.0, bis der erste Kunde betreut ist;
 die datierten Unterabschnitte sind Arbeitsstaende, kein Release. Ein
 Versionsabschnitt entsteht erst mit `scripts/release.mjs` (Tag, Manifest).
 
+### Resturlaub richtig gerechnet, Krankenversicherungsnummer (02.12.2026)
+- **Behoben:** Der Resturlaub rechnete einen Uebertrag aus Jahren, die
+  oHRganize gar nicht kannte (vor der Inbetriebnahme): Ohne Antraege galt
+  dort der volle Anspruch als nicht genommen und landete als Uebertrag im
+  Rest. Neu gibt es die Einstellung "Urlaubskonten ab (Jahr)" (Vorgabe: das
+  Jahr der Inbetriebnahme, Migration `215_leave_carryovers`); einen
+  Uebertrag in dieses Jahr rechnet oHRganize nicht.
+- **Neu:** Uebertrag von Hand unter Abwesenheit, Antraege, Salden (Klick auf
+  den Uebertrag): vor allem der Resturlaub aus der Zeit vor oHRganize. Er
+  ersetzt den gerechneten Uebertrag dieses Jahres, verfaellt wie jeder
+  Uebertrag zum Stichtag und ist protokolliert; "Wieder rechnen lassen"
+  nimmt ihn zurueck. Den eigenen Uebertrag legt eine andere Person der HR
+  fest (Vier Augen wie beim Genehmigen), vor dem ersten Jahr der
+  Urlaubskonten gibt es keinen.
+- **Nach dem Update:** Unter Einstellungen "Urlaubskonten ab (Jahr)" pruefen.
+  Gemeint ist das erste Jahr, dessen Urlaubsantraege vollstaendig in
+  oHRganize stehen; den Resturlaub aus der Zeit davor je Person als
+  Uebertrag fuer dieses Jahr eintragen.
+- **Neu:** Die Rechnung hinter dem Rest (Anspruch plus Uebertrag minus
+  genommen minus verplant) steht im Tooltip am Rest: in der Saldenuebersicht,
+  in der Personalakte (Tab Abwesenheit) und im Portal (Urlaubskonto), dazu
+  was vom Uebertrag verfallen ist oder noch verfaellt.
+- **Behoben:** Die Saldopruefung beim Genehmigen liess Tage nach dem
+  Verfallsstichtag zu, die nur der Uebertrag deckte, obwohl er bis dahin
+  verfaellt. Sie rechnet den Saldo jetzt mit dem Antrag, nennt den Stichtag
+  und die Tage, die danach bleiben; Tage vor dem Stichtag nutzen den
+  Uebertrag wie bisher, auch nachtraeglich erfasste.
+- **Behoben:** Der Uebertrag ins Folgejahr zaehlte Uebertrag mit, der zum
+  Stichtag verfallen war, und bei Personen ohne Eintrittsdatum begann die
+  Rechnung erst im laufenden Jahr (kein Uebertrag). Ein Stichtag, den es
+  nicht in jedem Jahr gibt (29.02.), und Daten wie der 31.02. werden
+  abgelehnt.
+- **Neu:** Feld "Krankenversicherungsnummer" in den Stammdaten (neben der
+  Krankenkasse, Migration `124_employee_health_insurance_number`), geprueft
+  mit Pruefziffer, durchsuchbar und im CSV-Export. Mitarbeitende sehen sie
+  im Portal-Profil und koennen sie unter Stammdaten beantragen.
+
 ### Qualifikationen, Arbeitsmittel, Vorschau im Fenster, AU-Regel (02.12.2026)
 - **Neu:** Tab "Qualifikationen" in der Personalakte: Art (etwa
   Fuehrerschein, Ersthelfer; Vorschlaege und schon vergebene Namen),

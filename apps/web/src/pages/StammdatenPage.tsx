@@ -50,6 +50,7 @@ const INPUT_TYPES: Record<EmployeeSelfEditableField['input'], string> = {
   zip: 'text',
   iban: 'text',
   bic: 'text',
+  kvnr: 'text',
 };
 
 /**
@@ -271,7 +272,9 @@ export function StammdatenPage() {
                           type={INPUT_TYPES[f.input]}
                           inputMode={f.input === 'zip' ? 'numeric' : undefined}
                           value={edits[f.field] ?? baseline[f.field] ?? ''}
-                          maxLength={f.maxLength}
+                          // Die KVNR darf mit Leerzeichen kommen; die entfernt erst das Backend,
+                          // und seine Grenze gilt für die zehn Zeichen danach.
+                          maxLength={f.input === 'kvnr' ? 14 : f.maxLength}
                           disabled={locked || create.isPending}
                           autoComplete={AUTOCOMPLETE[f.field] ?? 'off'}
                           spellCheck={f.input === 'text' ? undefined : false}

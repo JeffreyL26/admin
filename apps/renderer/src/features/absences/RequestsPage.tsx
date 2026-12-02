@@ -6,6 +6,7 @@ import {
   entitlementPartLabels,
   entitlementProrationNote,
   formatDate,
+  isOwnPersonDecision,
   ABSENCE_STATUS_LABELS,
   type AbsenceBalance,
   type AbsenceRequest,
@@ -33,6 +34,7 @@ import {
   type BalanceExceededDetails,
 } from './api';
 import { RequestDialog } from './RequestDialog';
+import { BalanceCalculationTip, CarryoverDialog } from './BalanceCalculation';
 import { Select } from '../../components/Select';
 import { Pagination, usePageState } from '../../components/Pagination';
 import { YearSelect } from './YearSelect';
@@ -447,7 +449,7 @@ function OpenRequestsTab({ focusId }: { focusId: number | null }) {
       />
       <ConfirmDialog
         open={balanceWarning !== null}
-        title="Urlaubssaldo wird überzogen"
+        title="Resturlaub reicht nicht aus"
         message={balanceWarning ? balanceExceededQuestion(balanceWarning, 'genehmigen') : ''}
         confirmLabel="Trotzdem genehmigen"
         danger={false}
@@ -641,13 +643,27 @@ function BalancesTab() {
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(currentYear);
   const { data, isLoading } = useBalances(year);
+  const { can, user } = useAuth();
+  // Überträge von Hand gibt es ab dem ersten Jahr der Urlaubskonten (der
+  // Server lehnt frühere ab), den eigenen legt jemand anderes fest.
+  const accountsFrom = data?.accounts_from;
+  const mayEditYear = can('abwesenheit', 'bearbeiten') && (accountsFrom === undefined || year >= accountsFrom);
+  // Gemerkt wird nur die Person; die Zeile kommt aus den aktuellen Daten,
+  // damit der Dialog nach einem Neuladen nicht einen alten Stand zeigt.
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const editing = data?.balances.find((b) => b.employee_id === editingId) ?? null;
+  // Auswahl: Vorjahr bis Folgejahr, dazu das erste Jahr der Urlaubskonten,
+  // in dem der Übertrag aus der Zeit vor oHRganize eingetragen wird.
+  const years = [...new Set([accountsFrom, currentYear - 1, currentYear, currentYear + 1, year])]
+    .filter((y): y is number => y !== undefined)
+    .sort((a, b) => a - b);
 
   return (
     <Card
       title={`Urlaubssalden ${year}`}
       actions={
         <Select className="hm-select" style={{ width: 110 }} value={year} onChange={(e) => setYear(Number(e.target.value))}>
-          {[currentYear - 1, currentYear, currentYear + 1].map((y) => (
+          {years.map((y) => (
             <option key={y} value={y}>
               {y}
             </option>
@@ -685,11 +701,22 @@ function BalancesTab() {
                   <td className="num">
                     <EntitlementCell balance={b} />
                   </td>
-                  <td className="num">{b.carryover.toLocaleString(LOCALE)}</td>
+                  <td className="num">
+                    <CarryoverCell
+                      balance={b}
+                      onEdit={
+                        mayEditYear && !isOwnPersonDecision(user?.employee_id, b.employee_id)
+                          ? () => setEditingId(b.employee_id)
+                          : undefined
+                      }
+                    />
+                  </td>
                   <td className="num">{b.taken.toLocaleString(LOCALE)}</td>
                   <td className="num">{b.planned.toLocaleString(LOCALE)}</td>
                   <td className="num" style={{ fontWeight: 650 }}>
-                    {b.remaining.toLocaleString(LOCALE)}
+                    <Tooltip content={<BalanceCalculationTip balance={b} />}>
+                      <span tabIndex={0}>{b.remaining.toLocaleString(LOCALE)}</span>
+                    </Tooltip>
                   </td>
                   <td>
                     {b.carryover_expired ? (
@@ -706,6 +733,39 @@ function BalancesTab() {
           </table>
         </div>
       )}
+      <CarryoverDialog
+        balance={editing}
+        name={editing ? `${editing.first_name ?? ''} ${editing.last_name ?? ''}`.trim() : ''}
+        onClose={() => setEditingId(null)}
+      />
     </Card>
+  );
+}
+
+/**
+ * Übertrag in der Saldenübersicht: die Zahl, darunter „von Hand“, wenn die HR
+ * ihn festgelegt hat. Mit Bearbeitungsrecht öffnet ein Klick den Dialog.
+ */
+function CarryoverCell({ balance, onEdit }: { balance: AbsenceBalance; onEdit?: () => void }) {
+  const content = (
+    <>
+      {balance.carryover.toLocaleString(LOCALE)}
+      {balance.carryover_manual && (
+        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 400 }}>von Hand</div>
+      )}
+    </>
+  );
+  if (!onEdit) return content;
+  return (
+    <Tooltip content={<span className="hm-tooltip__title">Übertrag aus {balance.year - 1} festlegen</span>}>
+      <button
+        type="button"
+        className="hm-cell-button"
+        onClick={onEdit}
+        aria-label={`Übertrag aus ${balance.year - 1} festlegen: ${balance.carryover.toLocaleString(LOCALE)} Tage`}
+      >
+        {content}
+      </button>
+    </Tooltip>
   );
 }

@@ -173,6 +173,26 @@ const phoneOnly = await app.inject({
 });
 check('PATCH ohne Team/Abteilung prüft den Abgleich nicht', phoneOnly.statusCode === 200);
 
+// Krankenversicherungsnummer: Prüfziffer, normalisiert, leer heißt NULL.
+const kvnrPatch = (value: string) =>
+  app.inject({ method: 'PATCH', url: `/api/employees/${empId}`, headers: auth, payload: { health_insurance_number: value } });
+const kvnrBad = await kvnrPatch('A123456781');
+check('KVNR mit falscher Prüfziffer → 400', kvnrBad.statusCode === 400, kvnrBad.json());
+const kvnrOk = await kvnrPatch(' a 12345678 0 ');
+check(
+  'KVNR gespeichert, normalisiert',
+  kvnrOk.statusCode === 200 && kvnrOk.json().employee.health_insurance_number === 'A123456780',
+  kvnrOk.json(),
+);
+const kvnrSearch = await app.inject({ method: 'GET', url: '/api/employees?search=A123456780', headers: auth });
+check(
+  'KVNR ist durchsuchbar',
+  kvnrSearch.json().employees?.some((e: { id: number }) => e.id === empId),
+  kvnrSearch.json(),
+);
+const kvnrEmpty = await kvnrPatch('');
+check('KVNR leer → NULL', kvnrEmpty.statusCode === 200 && kvnrEmpty.json().employee.health_insurance_number === null, kvnrEmpty.json());
+
 // Teamleitung setzen (PATCH /api/teams/:id mit lead_employee_id).
 const setLead = await app.inject({
   method: 'PATCH',

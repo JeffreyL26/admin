@@ -177,7 +177,36 @@ paths:
       parameters:
         - { name: year, in: path, required: true, schema: { type: integer } }
       responses:
-        "200": { description: Salden inkl. Verfallsstichtag }
+        "200": { description: "Salden inkl. Verfallsstichtag; carryover_manual kennzeichnet einen Übertrag von Hand, accounts_from ist das erste Jahr der Urlaubskonten (Überträge von Hand erst ab dort)" }
+  /api/absences/carryovers/{employeeId}/{year}:
+    put:
+      summary: "Übertrag aus dem Vorjahr von Hand festlegen (vor allem Resturlaub aus der Zeit vor dem ersten Jahr der Urlaubskonten); ersetzt den gerechneten Übertrag dieses Jahres und verfällt wie dieser zum Stichtag"
+      parameters:
+        - { name: employeeId, in: path, required: true, schema: { type: integer } }
+        - { name: year, in: path, required: true, schema: { type: integer, minimum: 2000, maximum: 2100 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [days]
+              properties:
+                days: { type: number, minimum: 0, maximum: 366, description: "Tage, höchstens zwei Nachkommastellen" }
+      responses:
+        "200": { description: "{ carryover: { employee_id, year, days } }" }
+        "400": { description: "Ungültiger Wert, ungültiges Jahr oder ein Jahr vor dem ersten Jahr der Urlaubskonten" }
+        "403": { description: "Eigener Übertrag (Vier Augen: legt eine andere Person der HR fest)" }
+        "404": { description: "Person nicht gefunden" }
+    delete:
+      summary: "Übertrag von Hand entfernen: der Saldo rechnet den Übertrag wieder selbst"
+      parameters:
+        - { name: employeeId, in: path, required: true, schema: { type: integer } }
+        - { name: year, in: path, required: true, schema: { type: integer, minimum: 2000, maximum: 2100 } }
+      responses:
+        "200": { description: "{ ok: true }" }
+        "403": { description: "Eigener Übertrag (Vier Augen)" }
+        "404": { description: "Person nicht gefunden oder kein Übertrag von Hand eingetragen" }
   /api/absences/sick-notes:
     get:
       summary: Krankmeldungen auflisten

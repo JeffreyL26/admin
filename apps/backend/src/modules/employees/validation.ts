@@ -17,6 +17,8 @@ import {
   employeeTypeRulesFor,
   employeeTypesFor,
   isRegionOf,
+  isValidKvnr,
+  normalizeKvnr,
   regionCodesFor,
   residencePermitFields,
   taxClassesFor,
@@ -98,6 +100,17 @@ export const employeeBodySchema = z.object({
   child_allowances: z.number().min(0).max(20).multipleOf(0.5).nullish(),
   social_security_number: nullableString,
   health_insurance: nullableString,
+  // Krankenversichertennummer (Gesundheitskarte, Migration 124): normalisiert
+  // wie im Portal-Antrag, leer heisst NULL, sonst mit Pruefziffer.
+  health_insurance_number: z
+    .string()
+    .transform(normalizeKvnr)
+    .refine(
+      (v) => v === '' || isValidKvnr(v),
+      'Krankenversicherungsnummer ungültig: ein Buchstabe und neun Ziffern, die letzte ist eine Prüfziffer',
+    )
+    .transform((v) => (v === '' ? null : v))
+    .nullish(),
   employee_type: employeeTypeEnum,
   status: z.enum(['aktiv', 'ausgeschieden']).default('aktiv'),
   job_title: nullableString,

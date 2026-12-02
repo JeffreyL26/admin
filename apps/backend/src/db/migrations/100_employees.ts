@@ -617,4 +617,14 @@ export const employeesMigrations: Migration[] = [
       CREATE INDEX idx_employee_equipment_employee ON employee_equipment(employee_id);
     `,
   },
+  {
+    // Krankenversichertennummer (unveraenderlicher Teil, Gesundheitskarte):
+    // ein Buchstabe und neun Ziffern, die letzte ist die Pruefziffer
+    // (isValidKvnr in shared/datev.ts). Neben der Krankenkasse, die nur
+    // den Namen traegt.
+    name: '124_employee_health_insurance_number',
+    sql: `
+      ALTER TABLE employees ADD COLUMN health_insurance_number TEXT;
+    `,
+  },
 ];

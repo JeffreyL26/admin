@@ -268,6 +268,31 @@ packages/fonts  Schriftdateien der Clients (Creato Display: 14 WOFF2 + @font-fac
   Vollzeit und Ausbildung gelten ohne Angabe als fünf Tage, freie Mitarbeit
   hat keinen Anspruch. Der Saldo liefert die Aufteilung als
   `entitlement_detail`; Salden tragen seither zwei Nachkommastellen.
+- **Übertrag: Urlaubskonten ab einem Jahr, Wert von Hand, Verfall in der
+  Saldoprüfung** (Migration `215_leave_carryovers`). Die Kette in
+  `computeBalance` beginnt im spätesten von Eintrittsjahr, fünf Jahren
+  zurück und `leaveAccountsFromYear()` (Einstellung, von 215 auf das Jahr
+  der Inbetriebnahme gesetzt, ohne Eintrag dasselbe): Davor kennt oHRganize
+  keine Anträge, ein gerechneter Übertrag ins erste Jahr wäre der volle
+  Anspruch als „nicht genommen“. Einen Übertrag dorthinein gibt es nur von
+  Hand (`leave_carryovers`, `PUT`/`DELETE
+  /api/absences/carryovers/:employeeId/:year`, Bereich `abwesenheit`,
+  Audit `leave_carryover`); er ersetzt in jedem Jahr den gerechneten Wert
+  (`carryover_computed` zeigt ihn weiter) und verfällt wie dieser zum
+  Stichtag, soweit bis dahin nicht genommen. Sammelabfragen laden
+  `accountsFrom` und die Werte von Hand einmal und reichen sie im
+  `BalanceContext` durch. `carryover_expiring` ist der Teil, der zum
+  Stichtag verfällt, wenn bis dahin nichts weiter genommen oder beantragt
+  wird. Ins Folgejahr trägt der Rest den Übertrag nur so weit, wie
+  genehmigte Tage bis zum Stichtag ihn nutzen (`lasting`).
+  `assertBalanceCovers` rechnet den Saldo mit dem Antrag als genehmigter
+  Zeile (auch seine Wirkung auf den Übertrag) und lehnt ab (409 mit
+  `usable_after_deadline`), wenn der Rest ohne den verfallenden Teil dadurch
+  unter null fällt und kleiner wird. Den eigenen Übertrag setzt nie das
+  eigene Konto (`assertNotOwnEmployee`, 403), vor dem ersten Jahr der Konten
+  keiner (400); die Saldenübersicht liefert dafür `accounts_from`. Die Rechnung hinter dem Rest
+  steht EINMAL als `balanceCalculation` (shared/absences.ts) und erscheint
+  nur im Tooltip am Rest (Saldenübersicht, Personalakte, Portal).
 - **Home Office ist ein Arbeitsort, keine Abwesenheit** (Migration
   `207_home_office`, `packages/shared/src/homeOffice.ts`): Muster je Person
   in `employees.home_office_weekdays` (Personalakte), abweichende Tage in
@@ -370,8 +395,10 @@ packages/fonts  Schriftdateien der Clients (Creato Display: 14 WOFF2 + @font-fac
   im Portal und die Gegenüberstellung in der Personalabteilung. Die Feldnamen
   landen im SQL — eine zweite Liste wäre eine Einladung zum Auseinanderlaufen,
   und ein Feld, das dort nicht steht, ist weder beantragbar noch schreibbar.
-  Beantragbar sind Privatanschrift, private Erreichbarkeit, Krankenkasse und
-  Bankverbindung; bewusst NICHT Name, Geburtsdatum, dienstliche Kontaktdaten,
+  Beantragbar sind Privatanschrift, private Erreichbarkeit, Krankenkasse samt
+  Krankenversicherungsnummer (`health_insurance_number`, Migration 124,
+  Prüfziffer `isValidKvnr` in shared/datev.ts, dieselbe Regel in der
+  Personalakte) und Bankverbindung; bewusst NICHT Name, Geburtsdatum, dienstliche Kontaktdaten,
   Steuermerkmale und alles zur Beschäftigung. Die **Bankverbindung ist
   vertraulich** (`confidential`): Das Portal bekommt Werte nur gekürzt
   (`maskConfidential`) und sieht den aktuellen Stand gar nicht — sie steht

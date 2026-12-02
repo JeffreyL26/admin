@@ -247,6 +247,7 @@ Ergebnisse erzeugen:
 | Firmenname | `oHRganize GmbH` | steht auf Bescheinigungen und in Vorlagen |
 | Standard-Bundesland | `BY` | falsche Feiertage in Urlaubsberechnung und Kalender |
 | Verfallsdatum Resturlaub | `31.03.` | Resturlaub verfällt zum falschen Termin |
+| Urlaubskonten ab (Jahr) | Jahr der Inbetriebnahme | Übertrag ins erste Jahr fehlt oder Anträge davor fehlen in der Rechnung |
 | Mindestteilnehmerzahl Umfragen | `5` | Schwelle, ab der Ergebnisse sichtbar werden |
 
 Der DATEV-Lohnexport hat eine eigene Seite (**Einstellungen > DATEV-Lohnexport**):
@@ -254,6 +255,13 @@ Berater- und Mandantennummer sind ab Werk leer, der Export ist bis dahin
 gesperrt (kein Demowert, der beim falschen Mandanten landen könnte). Dort
 stehen auch Lohnprogramm (LODAS oder Lohn und Gehalt), Lohnartennummern und
 Ausfallschlüssel; alles Weitere in `docs/datev-lohnexport.md`.
+
+**Urlaubskonten ab:** das erste Jahr, dessen Urlaubsanträge vollständig in
+oHRganize stehen. Davor rechnet oHRganize keinen Übertrag, weil es die
+Anträge nicht kennt. Den Resturlaub aus der Zeit davor trägt die HR je Person
+als Übertrag für dieses Jahr ein (**Abwesenheit > Anträge > Salden**, Klick auf
+den Übertrag); er verfällt wie jeder Übertrag zum Stichtag. Werden Anträge
+eines früheren Jahres nacherfasst, das Jahr entsprechend zurücksetzen.
 
 - [ ] Alle Werte auf die eigenen gesetzt, DATEV-Nummern, Lohnarten und
       Ausfallschlüssel mit der Steuerkanzlei abgeglichen.

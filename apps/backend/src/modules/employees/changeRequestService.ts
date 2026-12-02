@@ -4,8 +4,10 @@ import {
   isOwnRequestDecision,
   isValidBic,
   isValidIban,
+  isValidKvnr,
   maskConfidential,
   normalizeIban,
+  normalizeKvnr,
   selfEditableField,
   type EmployeeChangeRequest,
   type EmployeeChangeRequestField,
@@ -74,6 +76,13 @@ function normalize(feld: EmployeeSelfEditableField, roh: string | null): string 
       wert = wert.replace(/\s+/g, '').toUpperCase();
       if (!isValidBic(wert)) {
         throw badRequest('Der BIC hat nicht das erwartete Format (8 oder 11 Zeichen).');
+      }
+      break;
+    case 'kvnr':
+      // Dieselbe Regel wie in der Personalakte (employees/validation.ts).
+      wert = normalizeKvnr(wert);
+      if (!isValidKvnr(wert)) {
+        throw badRequest(`„${feld.label}" ist ungültig: ein Buchstabe und neun Ziffern, die letzte ist eine Prüfziffer.`);
       }
       break;
     default:

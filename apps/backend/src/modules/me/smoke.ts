@@ -943,6 +943,8 @@ const crIban = await empPost('/api/me/change-requests', { fields: { iban: 'DE00'
 check('Ungültige IBAN → 400', crIban.statusCode === 400, crIban.json());
 const crPlz = await empPost('/api/me/change-requests', { fields: { private_zip: 'ABCDE' } });
 check('Ungültige Postleitzahl → 400', crPlz.statusCode === 400, crPlz.json());
+const crKvnr = await empPost('/api/me/change-requests', { fields: { health_insurance_number: 'A123456781' } });
+check('Ungültige Krankenversicherungsnummer → 400', crKvnr.statusCode === 400, crKvnr.json());
 const crLeer = await empPost('/api/me/change-requests', { fields: {} });
 check('Antrag ohne Feld → 400', crLeer.statusCode === 400, crLeer.json());
 
@@ -953,6 +955,7 @@ const crAnlegen = await empPost('/api/me/change-requests', {
     private_city: 'München',
     private_email: '  Anna.Privat@Example.DE ',
     iban: 'de02 1203 0000 0000 2020 51',
+    health_insurance_number: ' a123 456 780 ',
   },
   note: 'Umzug zum 1. des Monats',
 });
@@ -962,6 +965,11 @@ const crFelder = crAnlegen.json().request.fields as { field: string; new_value: 
 check(
   'E-Mail wird normalisiert (klein, ohne Leerzeichen)',
   crFelder.find((f) => f.field === 'private_email')?.new_value === 'anna.privat@example.de',
+  crFelder,
+);
+check(
+  'Krankenversicherungsnummer wird normalisiert',
+  crFelder.find((f) => f.field === 'health_insurance_number')?.new_value === 'A123456780',
   crFelder,
 );
 check(

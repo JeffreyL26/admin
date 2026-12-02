@@ -152,7 +152,7 @@ function useApproveRequest(id: number) {
     onError: (e: Error) => {
       // Uebersteigt der Antrag den Resturlaub, fragt die Antragsseite ausdruecklich nach.
       if (e instanceof ApiRequestError && e.code === 'BALANCE_EXCEEDED') {
-        toast.error('Der Antrag übersteigt den Resturlaub. Bitte unter Anträge bestätigen.');
+        toast.error('Der Resturlaub reicht für den Antrag nicht aus. Bitte unter Anträge bestätigen.');
         navigate(requestLink(id));
         return;
       }

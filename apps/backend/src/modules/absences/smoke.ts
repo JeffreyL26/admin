@@ -1422,10 +1422,11 @@ check('Kalender-Teamfilter', calFiltered.json().employees.length === 2);
       { b2026, b2025 },
     );
     // Uebertrag vor dem Stichtag (Anfang Februar), nichts genommen: der
-    // volle Anspruch 2025, gerechnet mit der damaligen Version.
+    // volle Anspruch 2025, gerechnet mit der damaligen Version (Urlaubskonten
+    // ab 2025, sonst gaebe es aus 2025 keinen Uebertrag).
     const { computeBalance } = await import('./service.js');
     const friedaRow = db.prepare('SELECT * FROM employees WHERE id = ?').get(frieda) as Parameters<typeof computeBalance>[0];
-    const february = computeBalance(friedaRow, 2026, '2026-02-01');
+    const february = computeBalance(friedaRow, 2026, '2026-02-01', { accountsFrom: 2025 });
     check('Anspruch je Vertragsversion: Uebertrag aus 2025 mit 30 Tagen', february.carryover === 30, february);
   }
 
@@ -2481,6 +2482,418 @@ check('Kalender-Teamfilter', calFiltered.json().employees.length === 2);
     requires_approval: true, color: '#336699', proof_from_day: 3,
   });
   check('AU-Regel: andere Kategorien speichern keinen Tag', other.statusCode === 201 && other.json().type?.proof_from_day === null, other.json());
+}
+
+// ------------------------------------- Urlaubskonten ab, Übertrag von Hand ---
+// Vor dem ersten Jahr der Urlaubskonten kennt oHRganize keine Anträge: Einen
+// Übertrag dorthinein gibt es nur von Hand (leave_carryovers), und er verfällt
+// wie jeder Übertrag zum Stichtag, soweit bis dahin nicht genommen. Danach
+// deckt der verfallende Teil keine Tage nach dem Stichtag (Saldoprüfung).
+{
+  const { computeBalance, leaveAccountsFromYear } = await import('./service.js');
+  const { addDaysIso, todayIso } = await import('../../core/dates.js');
+  const put = (url: string, payload: Record<string, unknown>) =>
+    app.inject({ method: 'PUT', url, headers: auth, payload });
+  const del = (url: string) => app.inject({ method: 'DELETE', url, headers: auth });
+  const henrik = Number(
+    db
+      .prepare(
+        `INSERT INTO employees (first_name, last_name, status, hire_date, annual_leave_days, location_id, department_id,
+                                employee_type, weekly_hours, iban, tax_class, social_security_number)
+         VALUES ('Henrik', 'Holm', 'aktiv', '2015-01-01', 30, 1, 1,
+                 'vollzeit', 40, 'DE02120300000000202051', 'I', '12 010190 H 123')`,
+      )
+      .run().lastInsertRowid,
+  );
+  const henrikRow = () =>
+    db.prepare('SELECT * FROM employees WHERE id = ?').get(henrik) as Parameters<typeof computeBalance>[0];
+
+  // Ohne Eintrag beginnen die Konten im Jahr der Inbetriebnahme (Migration 215
+  // schreibt es; die Einstellungen liefern dasselbe Jahr).
+  // created_at ist UTC, das Jahr zählt in Ortszeit (wie leaveAccountsFromYear).
+  const installedYear = new Date(
+    `${(db.prepare('SELECT created_at FROM installation WHERE id = 1').get() as { created_at: string }).created_at.replace(' ', 'T')}Z`,
+  ).getFullYear();
+  const settingsRes = await get('/api/settings');
+  check(
+    'Urlaubskonten ab: ohne Angabe das Jahr der Inbetriebnahme',
+    leaveAccountsFromYear() === installedYear && settingsRes.json().settings.leaveAccountsFromYear === installedYear,
+    { fn: leaveAccountsFromYear(), settings: settingsRes.json().settings.leaveAccountsFromYear, installedYear },
+  );
+
+  // Erstes Jahr: kein gerechneter Übertrag, obwohl die Person seit 2015 da ist.
+  const first = computeBalance(henrikRow(), 2026, '2026-02-01', { accountsFrom: 2026 });
+  check(
+    'Urlaubskonten ab: im ersten Jahr kein gerechneter Übertrag',
+    first.carryover === 0 && first.carryover_initial === 0 && first.carryover_computed === null && !first.carryover_manual,
+    first,
+  );
+  // Ein Jahr früher begonnen: der Rest aus 2025 (30, nichts genommen).
+  const earlier = computeBalance(henrikRow(), 2026, '2026-02-01', { accountsFrom: 2025 });
+  check(
+    'Urlaubskonten ab: Rest des Vorjahres als Übertrag, wenn das Konto es kennt',
+    earlier.carryover === 30 && earlier.carryover_computed === 30 && earlier.carryover_expiring === 30,
+    earlier,
+  );
+
+  // Übertrag von Hand: Prüfung, Speichern samt Audit, Wirkung.
+  const base = `/api/absences/carryovers/${henrik}`;
+  check('Übertrag von Hand: negativ → 400', (await put(`${base}/2026`, { days: -1 })).statusCode === 400);
+  check('Übertrag von Hand: drei Nachkommastellen → 400', (await put(`${base}/2026`, { days: 1.234 })).statusCode === 400);
+  check('Übertrag von Hand: Jahr außerhalb → 400', (await put(`${base}/1999`, { days: 1 })).statusCode === 400);
+  check(
+    'Übertrag von Hand: unbekannte Person → 404',
+    (await put('/api/absences/carryovers/99999/2026', { days: 1 })).statusCode === 404,
+  );
+  check('Übertrag von Hand: Löschen ohne Eintrag → 404', (await del(`${base}/2026`)).statusCode === 404);
+  const saved = await put(`${base}/2026`, { days: 7.5 });
+  const stored = db.prepare('SELECT days FROM leave_carryovers WHERE employee_id = ? AND year = 2026').get(henrik) as
+    | { days: number }
+    | undefined;
+  const lastAudit = () =>
+    db
+      .prepare("SELECT action, details FROM audit_log WHERE entity = 'leave_carryover' AND entity_id = ? ORDER BY id DESC LIMIT 1")
+      .get(henrik) as { action: string; details: string } | undefined;
+  const auditSet = lastAudit();
+  check(
+    'Übertrag von Hand: gespeichert und protokolliert',
+    saved.statusCode === 200 &&
+      stored?.days === 7.5 &&
+      auditSet?.action === 'set' &&
+      JSON.parse(auditSet.details).days === 7.5 &&
+      JSON.parse(auditSet.details).previous === null,
+    { body: saved.json(), stored, auditSet },
+  );
+
+  const manualCtx = { accountsFrom: 2026 };
+  const beforeDeadline = computeBalance(henrikRow(), 2026, '2026-02-01', manualCtx);
+  check(
+    'Übertrag von Hand: zählt im ersten Jahr, verfällt erst zum Stichtag',
+    beforeDeadline.carryover === 7.5 &&
+      beforeDeadline.carryover_manual &&
+      beforeDeadline.carryover_expiring === 7.5 &&
+      beforeDeadline.remaining === 37.5,
+    beforeDeadline,
+  );
+  const afterDeadline = computeBalance(henrikRow(), 2026, '2026-04-15', manualCtx);
+  check(
+    'Übertrag von Hand: nach dem Stichtag verfallen, soweit nicht genommen',
+    afterDeadline.carryover === 0 &&
+      afterDeadline.carryover_expired &&
+      afterDeadline.carryover_initial === 7.5 &&
+      afterDeadline.carryover_expiring === 0,
+    afterDeadline,
+  );
+  const partlyTaken = computeBalance(henrikRow(), 2026, '2026-04-15', {
+    ...manualCtx,
+    requests: [
+      { date_from: '2026-03-02', date_to: '2026-03-04', half_day_start: 0, half_day_end: 0, status: 'genehmigt', days_counted: 3 },
+    ],
+  });
+  check(
+    'Übertrag von Hand: bis zum Stichtag genommene Tage bleiben',
+    partlyTaken.carryover === 3 && partlyTaken.taken === 3 && partlyTaken.remaining === 30,
+    partlyTaken,
+  );
+  // Verplant vor dem Stichtag: Der verfallende Teil wird kleiner.
+  const plannedBefore = computeBalance(henrikRow(), 2026, '2026-02-01', {
+    ...manualCtx,
+    requests: [
+      { date_from: '2026-03-02', date_to: '2026-03-04', half_day_start: 0, half_day_end: 0, status: 'beantragt', days_counted: 3 },
+    ],
+  });
+  check(
+    'Übertrag: beantragte Tage vor dem Stichtag mindern den verfallenden Teil',
+    plannedBefore.carryover_expiring === 4.5 && plannedBefore.planned === 3,
+    plannedBefore,
+  );
+  // Ein Eintrag für ein späteres Jahr ersetzt den gerechneten Übertrag.
+  db.prepare('INSERT INTO leave_carryovers (employee_id, year, days) VALUES (?, 2027, 2)').run(henrik);
+  const replaced = computeBalance(henrikRow(), 2027, '2027-02-01', manualCtx);
+  check(
+    'Übertrag von Hand: ersetzt den gerechneten Wert, der gerechnete bleibt sichtbar',
+    replaced.carryover === 2 && replaced.carryover_manual && replaced.carryover_computed === 30,
+    replaced,
+  );
+  db.prepare('DELETE FROM leave_carryovers WHERE employee_id = ? AND year = 2027').run(henrik);
+
+  // Rechnung für den Tooltip: Zeilen ergeben den Rest, Hinweise zum Übertrag.
+  const { balanceCalculation } = await import('@ohrganize/shared');
+  const calc = balanceCalculation(partlyTaken, String);
+  const sum = calc.rows.reduce((acc, r) => (r.sign === '−' ? acc - r.value : r.sign === '=' ? acc : acc + r.value), 0);
+  check(
+    'Rechnung: Anspruch + Übertrag − Genommen − Verplant ergibt den Rest',
+    calc.rows.at(-1)?.value === partlyTaken.remaining &&
+      Math.round(sum * 100) === Math.round(partlyTaken.remaining * 100) &&
+      calc.rows.some((r) => r.label === 'Übertrag aus 2025') &&
+      calc.notes.some((n) => n.includes('verfallen')) &&
+      calc.notes.some((n) => n.includes('nicht gerechnet')),
+    calc,
+  );
+  const noCarry = balanceCalculation(first, String);
+  check('Rechnung: ohne Übertrag keine Übertragszeile', !noCarry.rows.some((r) => r.label.startsWith('Übertrag')), noCarry);
+
+  // Saldenübersicht: der Eintrag von Hand samt Kennzeichen.
+  const year = Number(todayIso().slice(0, 4));
+  check('Übertrag von Hand: für das laufende Jahr gesetzt', (await put(`${base}/${year}`, { days: 4 })).statusCode === 200);
+  const list = (await get(`/api/absences/balances/${year}`)).json().balances as {
+    employee_id: number;
+    carryover_manual: boolean;
+    carryover_initial: number;
+  }[];
+  const listed = list.find((b) => b.employee_id === henrik);
+  check(
+    'Saldenübersicht: Übertrag von Hand gekennzeichnet',
+    listed?.carryover_manual === true && listed.carryover_initial === 4,
+    listed,
+  );
+
+  // Zurück zur Rechnung: Eintrag entfernt, Audit mit dem alten Wert.
+  const removed = await del(`${base}/${year}`);
+  const auditDel = lastAudit();
+  check(
+    'Übertrag von Hand: entfernt und protokolliert',
+    removed.statusCode === 200 &&
+      auditDel?.action === 'delete' &&
+      JSON.parse(auditDel.details).previous === 4 &&
+      !db.prepare('SELECT 1 FROM leave_carryovers WHERE employee_id = ? AND year = ?').get([henrik, year]),
+    { body: removed.json(), auditDel },
+  );
+
+  // Audit gescheitert: nichts gespeichert (eine Transaktion).
+  db.exec("CREATE TEMP TRIGGER audit_kaputt BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'audit kaputt'); END;");
+  try {
+    const broken = await put(`${base}/${year}`, { days: 9 });
+    check(
+      'Übertrag von Hand: ohne Audit nichts gespeichert',
+      broken.statusCode >= 500 &&
+        !db.prepare('SELECT 1 FROM leave_carryovers WHERE employee_id = ? AND year = ?').get([henrik, year]),
+      broken.statusCode,
+    );
+  } finally {
+    db.exec('DROP TRIGGER IF EXISTS audit_kaputt');
+  }
+
+  // Saldoprüfung gegen den Verfall: im nächsten Jahr (der Stichtag liegt
+  // sicher vor uns) 5 Tage Übertrag, der Jahresanspruch ist im Sommer verplant.
+  const next = year + 1;
+  check('Übertrag von Hand: für das nächste Jahr gesetzt', (await put(`${base}/${next}`, { days: 5 })).statusCode === 200);
+  db.prepare(
+    `INSERT INTO absence_requests (employee_id, type_id, date_from, date_to, days_counted, status)
+     VALUES (?, ?, ?, ?, 30, 'genehmigt')`,
+  ).run([henrik, urlaubType.id, `${next}-07-01`, `${next}-08-31`]);
+  // Sieben Kalendertage enthalten genau fünf Werktage; im Februar und im
+  // September hat Bayern keinen Feiertag. Geprüft wird beim Genehmigen (und
+  // bei der Erfassung mit sofortiger Genehmigung), wie beim Rest.
+  const afterDeadlineRequest = await post('/api/absences/requests', {
+    employee_id: henrik,
+    type_id: urlaubType.id,
+    date_from: `${next}-09-07`,
+    date_to: `${next}-09-13`,
+  });
+  const afterDeadlineId = afterDeadlineRequest.json().request?.id as number;
+  const afterDeadlineApprove = await post(`/api/absences/requests/${afterDeadlineId}/approve`);
+  const details = afterDeadlineApprove.json().error?.details;
+  check(
+    'Saldoprüfung: Übertrag deckt keine Tage nach dem Stichtag (409)',
+    afterDeadlineRequest.statusCode === 201 &&
+      afterDeadlineApprove.statusCode === 409 &&
+      afterDeadlineApprove.json().error?.code === 'BALANCE_EXCEEDED' &&
+      details?.usable_after_deadline === 0 &&
+      details?.remaining === 0 &&
+      details?.requested_days === 5 &&
+      details?.carryover_deadline === `${next}-03-31`,
+    afterDeadlineApprove.json(),
+  );
+  db.prepare('DELETE FROM absence_requests WHERE id = ?').run(afterDeadlineId);
+  const afterDeadlineDirect = await post('/api/absences/requests', {
+    employee_id: henrik,
+    type_id: urlaubType.id,
+    date_from: `${next}-09-14`,
+    date_to: `${next}-09-20`,
+    approve: true,
+  });
+  check(
+    'Saldoprüfung: auch bei sofortiger Genehmigung (409)',
+    afterDeadlineDirect.statusCode === 409 && afterDeadlineDirect.json().error?.details?.usable_after_deadline === 0,
+    afterDeadlineDirect.json(),
+  );
+  const beforeDeadlineRequest = await post('/api/absences/requests', {
+    employee_id: henrik,
+    type_id: urlaubType.id,
+    date_from: `${next}-02-08`,
+    date_to: `${next}-02-14`,
+    approve: true,
+  });
+  check(
+    'Saldoprüfung: Tage vor dem Stichtag nutzen den Übertrag',
+    beforeDeadlineRequest.statusCode === 201 && beforeDeadlineRequest.json().request?.status === 'genehmigt',
+    beforeDeadlineRequest.json(),
+  );
+  const nextBalance = (await get(`/api/absences/balance/${henrik}/${next}`)).json().balance as {
+    remaining: number;
+    carryover_expiring: number;
+  };
+  check(
+    'Saldoprüfung: danach bleibt nichts, was verfällt',
+    nextBalance.remaining === 0 && nextBalance.carryover_expiring === 0,
+    nextBalance,
+  );
+
+  // Den eigenen Übertrag legt eine andere Person fest (Vier Augen), und vor
+  // dem ersten Jahr der Urlaubskonten gibt es keinen.
+  check(
+    'Übertrag von Hand: vor dem ersten Jahr der Urlaubskonten → 400',
+    (await put(`${base}/${installedYear - 1}`, { days: 1 })).statusCode === 400,
+  );
+  db.prepare('UPDATE users SET employee_id = ? WHERE id = ?').run([henrik, adminUser.id]);
+  const ownPut = await put(`${base}/${next}`, { days: 1 });
+  const ownDel = await del(`${base}/${next}`);
+  db.prepare('UPDATE users SET employee_id = NULL WHERE id = ?').run(adminUser.id);
+  const ownStored = db.prepare('SELECT days FROM leave_carryovers WHERE employee_id = ? AND year = ?').get([henrik, next]) as
+    | { days: number }
+    | undefined;
+  check(
+    'Übertrag von Hand: den eigenen legt eine andere Person fest (403)',
+    ownPut.statusCode === 403 && ownDel.statusCode === 403 && ownStored?.days === 5,
+    { put: ownPut.json(), del: ownDel.json(), ownStored },
+  );
+
+  // Ins Folgejahr trägt der Rest den Übertrag nur so weit, wie er bis zum
+  // Stichtag genutzt wurde: 7,5 Tage nicht genommen, verfallen, 20 im Sommer.
+  const lastingCase = computeBalance(henrikRow(), 2027, '2027-02-01', {
+    accountsFrom: 2026,
+    carryovers: new Map([[2026, 7.5]]),
+    requests: [
+      { date_from: '2026-07-01', date_to: '2026-07-28', half_day_start: 0, half_day_end: 0, status: 'genehmigt', days_counted: 20 },
+    ],
+  });
+  check(
+    'Übertrag ins Folgejahr: verfallener Übertrag zählt nicht mit',
+    lastingCase.carryover_initial === 10 && lastingCase.carryover_computed === 10,
+    lastingCase,
+  );
+
+  // Ohne Eintrittsdatum beginnt die Kette im ersten Jahr der Urlaubskonten,
+  // nicht erst im angefragten Jahr: 2027 bleiben 5 Tage (10 Tage im Februar
+  // nutzen den Übertrag aus 2026).
+  const chainRequests = [
+    { date_from: '2027-02-01', date_to: '2027-02-12', half_day_start: 0, half_day_end: 0, status: 'genehmigt' as const, days_counted: 10 },
+    { date_from: '2027-07-01', date_to: '2027-08-04', half_day_start: 0, half_day_end: 0, status: 'genehmigt' as const, days_counted: 25 },
+  ];
+  const withoutHire = computeBalance({ ...henrikRow(), hire_date: null }, 2028, '2028-06-01', {
+    accountsFrom: 2026,
+    carryovers: new Map(),
+    requests: chainRequests,
+  });
+  const withHire = computeBalance(henrikRow(), 2028, '2028-06-01', {
+    accountsFrom: 2026,
+    carryovers: new Map(),
+    requests: chainRequests,
+  });
+  check(
+    'Kette: ohne Eintrittsdatum ab dem ersten Jahr der Urlaubskonten',
+    withoutHire.carryover_initial === 5 && withHire.carryover_initial === 5,
+    { withoutHire, withHire },
+  );
+
+  const addPerson = (first: string, last: string) =>
+    Number(
+      db
+        .prepare(
+          `INSERT INTO employees (first_name, last_name, status, hire_date, annual_leave_days, location_id, department_id,
+                                  employee_type, weekly_hours, iban, tax_class, social_security_number)
+           VALUES (?, ?, 'aktiv', '2015-01-01', 30, 1, 1,
+                   'vollzeit', 40, 'DE02120300000000202051', 'I', '12 010190 H 123')`,
+        )
+        .run([first, last]).lastInsertRowid,
+    );
+  const insertApproved = (emp: number, from: string, to: string, days: number) =>
+    db
+      .prepare(
+        `INSERT INTO absence_requests (employee_id, type_id, date_from, date_to, days_counted, status)
+         VALUES (?, ?, ?, ?, ?, 'genehmigt')`,
+      )
+      .run([emp, urlaubType.id, from, to, days]);
+
+  // Über den Jahreswechsel: Die Tage im alten Jahr fehlen dem Übertrag ins
+  // neue. Rest im alten Jahr 4, das neue ist im Sommer ganz verplant.
+  const jana = addPerson('Jana', 'Jansen');
+  const y1 = year + 1;
+  insertApproved(jana, `${year}-06-01`, `${year}-07-10`, 30);
+  insertApproved(jana, `${y1}-06-01`, `${y1}-07-08`, 26);
+  insertApproved(jana, `${y1 + 1}-06-01`, `${y1 + 1}-07-12`, 30);
+  const cross = await post('/api/absences/requests', {
+    employee_id: jana,
+    type_id: urlaubType.id,
+    date_from: `${y1}-12-28`,
+    date_to: `${y1 + 1}-01-08`,
+    approve: true,
+  });
+  check(
+    'Saldoprüfung: über den Jahreswechsel zählt der Antrag auch für den Übertrag (409)',
+    cross.statusCode === 409 && cross.json().error?.details?.year === y1 + 1,
+    cross.json(),
+  );
+
+  // Nachträglich erfasst: Tage vor dem Stichtag eines vergangenen Jahres
+  // nutzen den Übertrag, obwohl der Stichtag heute vorbei ist (der Antrag
+  // selbst hält ihn). Dafür beginnen die Konten ein Jahr früher.
+  const past = year - 1;
+  check(
+    'Urlaubskonten ab: ein Jahr früher gesetzt',
+    (await put('/api/settings', { leaveAccountsFromYear: past })).statusCode === 200,
+  );
+  const ida = addPerson('Ida', 'Iversen');
+  check(
+    'Übertrag von Hand: im ersten Jahr gesetzt',
+    (await put(`/api/absences/carryovers/${ida}/${past}`, { days: 5 })).statusCode === 200,
+  );
+  insertApproved(ida, `${past}-07-01`, `${past}-08-31`, 30);
+  let febMonday = `${past}-02-01`;
+  while (new Date(`${febMonday}T00:00:00Z`).getUTCDay() !== 1) febMonday = addDaysIso(febMonday, 1);
+  const retro = await post('/api/absences/requests', {
+    employee_id: ida,
+    type_id: urlaubType.id,
+    date_from: febMonday,
+    date_to: addDaysIso(febMonday, 4),
+    approve: true,
+  });
+  const idaPast = (await get(`/api/absences/balance/${ida}/${past}`)).json().balance as {
+    remaining: number;
+    carryover: number;
+  };
+  check(
+    'Saldoprüfung: nachträglich erfasste Tage vor dem Stichtag nutzen den Übertrag (201)',
+    retro.statusCode === 201 && idaPast.carryover === 5 && idaPast.remaining === 0,
+    { retro: retro.json(), idaPast },
+  );
+  await put('/api/settings', { leaveAccountsFromYear: installedYear });
+
+  // Stichtag nur, wenn es den Tag in jedem Jahr gibt; Daten nur, wenn es sie gibt.
+  check('Stichtag: 29.02. → 400', (await put('/api/settings', { carryoverDeadline: '02-29' })).statusCode === 400);
+  check('Stichtag: 31.04. → 400', (await put('/api/settings', { carryoverDeadline: '04-31' })).statusCode === 400);
+  check(
+    'Datum: 31.02. → 400',
+    (
+      await post('/api/absences/requests', {
+        employee_id: henrik,
+        type_id: urlaubType.id,
+        date_from: `${next}-02-31`,
+        date_to: `${next}-02-31`,
+      })
+    ).statusCode === 400,
+  );
+
+  // Urlaubskonten ab über die Einstellungen (geprüft, gespeichert, gelesen).
+  check('Urlaubskonten ab: Jahr außerhalb → 400', (await put('/api/settings', { leaveAccountsFromYear: 1999 })).statusCode === 400);
+  const setYear = await put('/api/settings', { leaveAccountsFromYear: 2024 });
+  check(
+    'Urlaubskonten ab: gespeichert und wirksam',
+    setYear.statusCode === 200 && setYear.json().settings.leaveAccountsFromYear === 2024 && leaveAccountsFromYear() === 2024,
+    setYear.json(),
+  );
+  await put('/api/settings', { leaveAccountsFromYear: installedYear });
 }
 
 await app.close();

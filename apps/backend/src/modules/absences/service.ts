@@ -23,6 +23,7 @@ import {
   isOwnPersonDecision,
   isScheduledDay,
   leaveEntitlementForPeriods,
+  localeFor,
   longAbsenceFor,
   sickChainSpans,
   sickNoteCertificate,
@@ -406,6 +407,35 @@ export interface BalanceContext {
    * mit id, type_name und type_color; die eigene Abfrage liefert sie.
    */
   breakdown?: boolean;
+  /** Erstes Jahr der Urlaubskonten (leaveAccountsFromYear()). */
+  accountsFrom?: number;
+  /** Überträge von Hand der Person, Jahr → Tage (manualCarryoversOf). */
+  carryovers?: ReadonlyMap<number, number>;
+}
+
+/**
+ * Erstes Jahr der Urlaubskonten (Einstellung `leaveAccountsFromYear`,
+ * Migration 215): Davor kennt oHRganize keine Anträge, also auch keinen Rest
+ * des Vorjahres. Ohne Eintrag das Jahr der Inbetriebnahme, in Ortszeit wie
+ * jedes andere Datum (created_at steht in UTC; kurz nach Mitternacht am
+ * 1. Januar wäre es sonst noch das Vorjahr).
+ */
+export function leaveAccountsFromYear(): number {
+  const stored = getSetting('leaveAccountsFromYear');
+  if (typeof stored === 'number' && Number.isInteger(stored)) return stored;
+  const row = getDb().prepare('SELECT created_at FROM installation WHERE id = 1').get() as
+    | { created_at: string }
+    | undefined;
+  const installed = row ? new Date(`${row.created_at.replace(' ', 'T')}Z`).getFullYear() : NaN;
+  return Number.isInteger(installed) ? installed : Number(todayIso().slice(0, 4));
+}
+
+/** Überträge von Hand einer Person (leave_carryovers): Jahr → Tage. */
+export function manualCarryoversOf(employeeId: number): Map<number, number> {
+  const rows = getDb()
+    .prepare('SELECT year, days FROM leave_carryovers WHERE employee_id = ?')
+    .all(employeeId) as { year: number; days: number }[];
+  return new Map(rows.map((r) => [r.year, r.days]));
 }
 
 /**
@@ -761,6 +791,23 @@ export interface BalanceResult {
   entitlement_detail: EntitlementDetail;
   carryover: number;
   carryover_expired: boolean;
+  /** Übertrag aus dem Vorjahr zu Jahresbeginn, vor dem Verfall zum Stichtag. */
+  carryover_initial: number;
+  /** Der Übertrag ist von Hand gesetzt (leave_carryovers). */
+  carryover_manual: boolean;
+  /**
+   * Übertrag, den die Kette ohne Eintrag von Hand ergäbe (vor dem Verfall);
+   * null im ersten Jahr des Kontos, dessen Vorjahr oHRganize nicht kennt.
+   */
+  carryover_computed: number | null;
+  /**
+   * Teil des Übertrags, der zum Stichtag verfällt, wenn bis dahin nichts
+   * weiter genommen oder verplant wird; nach dem Stichtag 0 (dann ist er
+   * schon abgezogen, carryover_expired).
+   */
+  carryover_expiring: number;
+  /** Verfallsstichtag des Übertrags in diesem Jahr (YYYY-MM-DD). */
+  carryover_deadline: string;
   taken: number;
   planned: number;
   remaining: number;
@@ -768,15 +815,22 @@ export interface BalanceResult {
 }
 
 /**
- * Urlaubssaldo eines Mitarbeitenden für ein Jahr.
+ * Urlaubssaldo eines Mitarbeitenden für ein Jahr:
+ * remaining = entitlement + carryover − taken − planned.
  *
- * - entitlement: annual_leave_days, bei Ein-/Austritt im Jahr anteilig
- *   gezwölftelt (nur volle Beschäftigungsmonate zählen), kaufmännisch auf
- *   halbe Tage gerundet.
- * - carryover: Rest des Vorjahres. Nach dem Stichtag (getSetting
- *   'carryoverDeadline', MM-TT) wird nur noch angerechnet, was bis zum
- *   Stichtag tatsächlich genommen wurde. Die Kette wird ab dem
- *   Eintrittsjahr (max. 5 Jahre zurück) iterativ aufgebaut.
+ * - entitlement: Anspruch nach BUrlG je Zeitabschnitt
+ *   (leaveEntitlementForPeriods), bei Ein- oder Austritt im Jahr anteilig.
+ * - carryover: Rest des Vorjahres (Übertrag). Die Kette beginnt im
+ *   ersten Jahr des Kontos: Eintritt, Beginn der Urlaubskonten
+ *   (leaveAccountsFromYear), höchstens fünf Jahre zurück. In dieses Jahr gibt
+ *   es keinen gerechneten Übertrag, weil oHRganize das Vorjahr nicht kennt;
+ *   sonst gälte es als ungenutzt. Ein Eintrag von Hand (leave_carryovers)
+ *   ersetzt den Übertrag seines Jahres, auch den gerechneten. Nach dem
+ *   Stichtag (getSetting 'carryoverDeadline', MM-TT) zählt vom Übertrag nur
+ *   noch, was bis dahin genommen wurde, auch beim Eintrag von Hand. In den
+ *   Rest eines Jahres und damit ins Folgejahr geht er immer nur so weit ein,
+ *   wie genehmigte Tage bis zu seinem Stichtag ihn nutzen, auch wenn der
+ *   Stichtag noch bevorsteht (der Rest verfällt dort).
  * - taken: genehmigte, saldowirksame Tage bis heute (einschließlich).
  * - planned: genehmigte zukünftige Tage + alle beantragten Tage des Jahres.
  *
@@ -801,9 +855,16 @@ export function computeBalance(
   // Uebertrag bleiben (leaveEntitlementForPeriods).
   const contracts = ctx?.contracts ?? contractPeriodsOf(emp.id);
   const deadlineMmDd = ctx?.carryoverDeadline ?? getSetting('carryoverDeadline');
+  const accountsFrom = ctx?.accountsFrom ?? leaveAccountsFromYear();
+  const manualCarry = ctx?.carryovers ?? manualCarryoversOf(emp.id);
 
+  // Erstes Jahr der Kette: Eintritt, Beginn der Urlaubskonten, höchstens fünf
+  // Jahre zurück, nie nach dem betrachteten Jahr. Sein Vorjahr kennt
+  // oHRganize nicht: Übertrag dorthinein nur von Hand. Ohne Eintrittsdatum
+  // beginnt sie mit den Urlaubskonten, sonst hinge der Übertrag eines Jahres
+  // davon ab, welches Jahr man ansieht.
   const hireYear = emp.hire_date ? Number(emp.hire_date.slice(0, 4)) : null;
-  const startYear = Math.max(hireYear ?? year - 1, year - 5);
+  const startYear = Math.min(year, Math.max(hireYear ?? accountsFrom, year - 5, accountsFrom));
 
   const spanFrom = `${startYear}-01-01`;
   const spanTo = `${year}-12-31`;
@@ -840,26 +901,34 @@ export function computeBalance(
   const takenUntil = (y: number, until: string) =>
     approved.reduce((sum, r) => sum + days(r, `${y}-01-01`, until), 0);
 
-  // Übertrags-Kette vom Startjahr bis zum Zieljahr aufbauen.
-  let carry = 0; // Übertrag NACH Verfallsregel, der im Jahr y nutzbar ist
-  let carryoverExpired = false;
+  // Übertrags-Kette vom ersten Jahr des Kontos bis zum Zieljahr aufbauen.
+  // raw: Übertrag zu Beginn des Jahres y (von Hand oder Rest des Vorjahres).
+  // lasting: der Teil, den genehmigte Tage bis zum Stichtag nutzen; nur er
+  // geht in den Rest des Jahres und damit ins Folgejahr ein, auch solange der
+  // Stichtag bevorsteht (alles andere verfällt dort).
+  // carry: im Zieljahr nutzbar, vor dem Stichtag ganz, danach nur `lasting`.
+  const deadlineOf = (y: number) => `${y}-${deadlineMmDd}`;
+  const lasting = (y: number, initial: number) => Math.min(initial, takenUntil(y, deadlineOf(y)));
+  let raw = manualCarry.get(startYear) ?? 0;
+  let computedRaw: number | null = null; // ohne Eintrag von Hand, nur fürs Zieljahr
   for (let y = startYear + 1; y <= year; y++) {
-    const prevRemaining = entitlementFor(y - 1) + carry - takenAllIn(y - 1);
-    const raw = Math.max(0, prevRemaining);
-    const deadline = `${y}-${deadlineMmDd}`;
-    if (today > deadline) {
-      // Stichtag vorbei: nur der bis dahin tatsächlich genommene Teil zählt.
-      carry = Math.min(raw, takenUntil(y, deadline));
-      if (y === year) carryoverExpired = raw > carry;
-    } else {
-      carry = raw;
-    }
+    const rest = Math.max(0, entitlementFor(y - 1) + lasting(y - 1, raw) - takenAllIn(y - 1));
+    if (y === year) computedRaw = rest;
+    raw = manualCarry.get(y) ?? rest;
   }
+  const carry = today > deadlineOf(year) ? lasting(year, raw) : raw;
+  const carryoverExpired = round2(raw) > round2(carry);
 
   const entitlementDetail = entitlementOf(year);
   const entitlement = entitlementDetail.total;
   const yearStart = `${year}-01-01`;
   const yearEnd = `${year}-12-31`;
+  // Was vom Übertrag zum Stichtag verfällt, wenn bis dahin nichts weiter
+  // genommen oder verplant wird: Tage danach deckt er nicht.
+  const deadline = deadlineOf(year);
+  const usedUntilDeadline =
+    today > deadline ? 0 : rows.reduce((sum, r) => sum + days(r, yearStart, deadline), 0);
+  const carryoverExpiring = today > deadline ? 0 : Math.max(0, carry - usedUntilDeadline);
   const takenClipTo = today < yearEnd ? (today < yearStart ? null : today) : yearEnd;
   const taken = takenClipTo === null ? 0 : takenUntil(year, takenClipTo);
   const approvedFuture = approved.reduce((sum, r) => {
@@ -917,6 +986,11 @@ export function computeBalance(
     entitlement_detail: entitlementDetail,
     carryover: round2(carry),
     carryover_expired: carryoverExpired,
+    carryover_initial: round2(raw),
+    carryover_manual: manualCarry.has(year),
+    carryover_computed: computedRaw === null ? null : round2(computedRaw),
+    carryover_expiring: round2(carryoverExpiring),
+    carryover_deadline: deadline,
     taken: round2(taken),
     planned: round2(planned),
     remaining: round2(entitlement + carry - taken - planned),
@@ -1220,9 +1294,12 @@ export function assertSpanWithinLimit(dateFrom: string, dateTo: string): void {
 /**
  * Kontingentprüfung: Der Antrag darf den Restanspruch keines betroffenen
  * Kalenderjahres ins Minus ziehen (jahresübergreifend wird je Jahr geclippt
- * gezählt). computeBalance rechnet bereits beantragte Tage als geplant ein —
- * der neue Antrag kommt obendrauf. Kategorie 'krankheit' ist ausgenommen:
- * Krankmeldungen dürfen nie an einer Saldoprüfung scheitern.
+ * gezählt). computeBalance rechnet bereits beantragte Tage als geplant ein;
+ * geprüft wird der Saldo MIT dem Antrag als genehmigter Zeile, damit auch
+ * zählt, was er am Übertrag ändert (nachträglich erfasste Tage vor dem
+ * Stichtag halten ihn, Tage im Vorjahr mindern den Übertrag ins nächste).
+ * Kategorie 'krankheit' ist ausgenommen: Krankmeldungen dürfen nie an einer
+ * Saldoprüfung scheitern.
  *
  * `excludeRequestId` dient der Neuprüfung bei der Genehmigung (der Saldo kann
  * sich seit Antragstellung geändert haben): Der zu genehmigende Antrag steckt
@@ -1285,31 +1362,71 @@ export function assertBalanceCovers(
     closures: chainClosures,
     requests,
     contracts: contractPeriodsOf(employeeId),
+    accountsFrom: leaveAccountsFromYear(),
+    carryovers: manualCarryoversOf(employeeId),
   };
   // Betriebsruhe des Antragszeitraums selbst: vom Aufrufer übernommen, sonst
   // deckt das Ketten-Superset sie mit ab (countAbsenceDays fragt nur `has`).
   const spanClosures = pre?.closures ?? chainClosures;
+  // Der Antrag, wie er nach der Genehmigung im Saldo steht: als genehmigte
+  // Zeile. So rechnet der Saldo auch mit, was er am Übertrag ändert.
+  const approvedRequest: BalanceRequestRow = {
+    date_from: span.date_from,
+    date_to: span.date_to,
+    half_day_start: span.half_day_start ? 1 : 0,
+    half_day_end: span.half_day_end ? 1 : 0,
+    status: 'genehmigt',
+    ...(span.days_override != null ? { days_counted: span.days_override } : {}),
+  };
+  const withRequest: BalanceContext = { ...ctx, requests: [...requests, approvedRequest] };
+  // `+ 0` macht aus einem -0 der Rundung eine 0 („-0 Tage“).
+  const fmt = (n: number) => (n + 0).toLocaleString(localeFor(VARIANT.country));
+  const daysIn = (clipFrom: string, clipTo: string) =>
+    requestDaysIn(approvedRequest, { place, clipFrom, clipTo, closures: spanClosures });
 
   for (let y = fromYear; y <= toYear; y++) {
-    const requested = requestDaysIn(
-      {
-        date_from: span.date_from,
-        date_to: span.date_to,
-        half_day_start: span.half_day_start ? 1 : 0,
-        half_day_end: span.half_day_end ? 1 : 0,
-        ...(span.days_override != null ? { days_counted: span.days_override } : {}),
-      },
-      { place, clipFrom: `${y}-01-01`, clipTo: `${y}-12-31`, closures: spanClosures },
-    );
+    const requested = daysIn(`${y}-01-01`, `${y}-12-31`);
     if (requested <= 0) continue;
-    const balance = computeBalance(emp, y, today, ctx);
-    if (balance.remaining - requested < 0) {
+    const after = computeBalance(emp, y, today, withRequest);
+    if (after.remaining < 0) {
+      // Was für diesen Antrag zur Verfügung stand: der Rest mit ihm plus seine Tage.
+      const available = round2(after.remaining + requested);
       throw new AppError(
         409,
         'BALANCE_EXCEEDED',
-        `Der Urlaubsanspruch für ${y} reicht nicht aus (Restanspruch: ${balance.remaining} Tage, beantragt: ${requested} Tage)`,
-        { year: y, remaining: balance.remaining, requested_days: requested },
+        `Der Urlaubsanspruch für ${y} reicht nicht aus (Restanspruch: ${fmt(available)} Tage, beantragt: ${fmt(requested)} Tage)`,
+        { year: y, remaining: available, requested_days: requested },
       );
+    }
+    // Der Übertrag gilt nur bis zum Stichtag. Was davon bis dahin nicht
+    // genommen oder verplant ist, verfällt und deckt keine Tage danach: Mit
+    // dem Antrag gerechnet, darf der Rest ohne diesen Teil nicht ins Minus
+    // rutschen. Tage vor dem Stichtag, die nur den verfallenden Teil
+    // verbrauchen, ändern diesen Rest nicht und bleiben erlaubt.
+    const balance = computeBalance(emp, y, today, ctx);
+    if (balance.carryover_expiring > 0) {
+      const usable = round2(balance.remaining - balance.carryover_expiring);
+      const usableAfter = round2(after.remaining - after.carryover_expiring);
+      if (usableAfter < 0 && usableAfter < usable) {
+        const deadline = balance.carryover_deadline;
+        const left = Math.max(0, usable);
+        // Hier fehlt es nur für die Tage nach dem Stichtag (die davor deckt der
+        // Übertrag): Sie und was für sie bleibt stehen auch in `requested_days`
+        // und `remaining`, damit ältere Clients eine stimmige Rückfrage zeigen.
+        const afterDeadline = daysIn(nextDay(deadline), `${y}-12-31`);
+        throw new AppError(
+          409,
+          'BALANCE_EXCEEDED',
+          `Der Urlaubsanspruch für ${y} reicht nicht aus: Der Übertrag aus ${y - 1} gilt nur bis ${formatDate(deadline)}, für Tage danach bleiben ${fmt(left)} Tage (beantragt nach dem Stichtag: ${fmt(afterDeadline)} Tage)`,
+          {
+            year: y,
+            remaining: left,
+            requested_days: afterDeadline,
+            carryover_deadline: deadline,
+            usable_after_deadline: left,
+          },
+        );
+      }
     }
   }
 }

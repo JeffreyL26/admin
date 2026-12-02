@@ -41,6 +41,7 @@ import {
   seamlessPredecessorSickNoteId,
   changeSickNoteEnd,
   followSickNoteRule,
+  leaveAccountsFromYear,
   placesOf,
   recountAfterHolidayRuleChange,
   recountRequestsOverlapping,
@@ -823,7 +824,19 @@ export const absencesModule: FastifyPluginAsync = async (app) => {
       else contractsByEmployee.set(c.employee_id, [c]);
     }
 
+    // Überträge von Hand ebenfalls in EINER Abfrage.
+    const carryoversByEmployee = new Map<number, Map<number, number>>();
+    for (const c of db()
+      .prepare(`SELECT employee_id, year, days FROM leave_carryovers
+                 WHERE employee_id IN (SELECT id FROM employees WHERE status = 'aktiv')`)
+      .all() as { employee_id: number; year: number; days: number }[]) {
+      const map = carryoversByEmployee.get(c.employee_id);
+      if (map) map.set(c.year, c.days);
+      else carryoversByEmployee.set(c.employee_id, new Map([[c.year, c.days]]));
+    }
+
     const carryoverDeadline = getSetting('carryoverDeadline');
+    const accountsFrom = leaveAccountsFromYear();
     const today = todayIso();
     const balances = employees.map((e) => ({
       ...withDisabilityShown(req, computeBalance(e, y, today, {
@@ -832,11 +845,88 @@ export const absencesModule: FastifyPluginAsync = async (app) => {
         closures,
         requests: requestsByEmployee.get(e.id) ?? [],
         contracts: contractsByEmployee.get(e.id) ?? [],
+        accountsFrom,
+        carryovers: carryoversByEmployee.get(e.id) ?? new Map(),
       })),
       first_name: e.first_name,
       last_name: e.last_name,
     }));
-    return { balances, carryover_deadline: `${y}-${carryoverDeadline}` };
+    // accounts_from: erstes Jahr der Urlaubskonten; Überträge von Hand gibt
+    // es erst ab dort (PUT unten), die Saldenübersicht bietet sie ab dort an.
+    return { balances, carryover_deadline: `${y}-${carryoverDeadline}`, accounts_from: accountsFrom };
+  });
+
+  // ------------------------------------------------------ Übertrag von Hand ---
+  // Resturlaub aus dem Vorjahr, den die HR für ein Jahr festlegt (Migration
+  // 215): vor allem den Rest aus der Zeit vor oHRganize im ersten Jahr der
+  // Urlaubskonten, sonst eine Korrektur. Ersetzt den gerechneten Übertrag
+  // seines Jahres und verfällt wie dieser zum Stichtag (computeBalance).
+  // Vier Augen wie beim Genehmigen: Den eigenen Übertrag legt jemand anderes
+  // fest, sonst hübe ein HR-Konto mit Personalprofil den eigenen Rest an.
+  const carryoverParams = (req: FastifyRequest) => {
+    const { employeeId, year } = req.params as { employeeId: string; year: string };
+    const id = Number(employeeId);
+    const y = Number(year);
+    if (!Number.isInteger(id) || id <= 0) throw badRequest('Ungültige Mitarbeiter-ID');
+    if (!Number.isInteger(y) || y < 2000 || y > 2100) throw badRequest('Ungültiges Jahr');
+    if (!db().prepare('SELECT 1 FROM employees WHERE id = ?').get(id)) {
+      throw notFound('Mitarbeiter:in nicht gefunden');
+    }
+    assertNotOwnEmployee(
+      req,
+      id,
+      'Den eigenen Übertrag legt eine andere Person der HR-Administration fest.',
+    );
+    return { id, y };
+  };
+  const storedCarryover = (id: number, y: number) =>
+    (db().prepare('SELECT days FROM leave_carryovers WHERE employee_id = ? AND year = ?').get([id, y]) as
+      | { days: number }
+      | undefined)?.days ?? null;
+
+  app.put('/api/absences/carryovers/:employeeId/:year', async (req) => {
+    const { id, y } = carryoverParams(req);
+    // Vor dem ersten Jahr der Urlaubskonten rechnet keine Kette weiter: Ein
+    // Eintrag dort wirkte nur auf die Ansicht dieses Jahres.
+    const accountsFrom = leaveAccountsFromYear();
+    if (y < accountsFrom) {
+      throw badRequest(
+        `Die Urlaubskonten beginnen ${accountsFrom}: Den Resturlaub aus der Zeit davor tragen Sie als Übertrag für ${accountsFrom} ein.`,
+      );
+    }
+    const body = parse(
+      z.object({
+        days: z
+          .number()
+          .min(0, 'Der Übertrag kann nicht negativ sein')
+          .max(366, 'Der Übertrag ist zu groß')
+          .refine((d) => Math.abs(d * 100 - Math.round(d * 100)) < 1e-6, 'Höchstens zwei Nachkommastellen'),
+      }),
+      req.body,
+    );
+    const days = Math.round(body.days * 100) / 100;
+    inTransaction(() => {
+      const previous = storedCarryover(id, y);
+      db()
+        .prepare(
+          `INSERT INTO leave_carryovers (employee_id, year, days) VALUES (?, ?, ?)
+           ON CONFLICT (employee_id, year) DO UPDATE SET days = excluded.days, updated_at = datetime('now')`,
+        )
+        .run([id, y, days]);
+      audit(req, 'set', 'leave_carryover', id, { year: y, days, previous });
+    });
+    return { carryover: { employee_id: id, year: y, days } };
+  });
+
+  app.delete('/api/absences/carryovers/:employeeId/:year', async (req) => {
+    const { id, y } = carryoverParams(req);
+    inTransaction(() => {
+      const previous = storedCarryover(id, y);
+      if (previous === null) throw notFound('Für dieses Jahr ist kein Übertrag von Hand eingetragen');
+      db().prepare('DELETE FROM leave_carryovers WHERE employee_id = ? AND year = ?').run([id, y]);
+      audit(req, 'delete', 'leave_carryover', id, { year: y, previous });
+    });
+    return { ok: true };
   });
 
   // -------------------------------------------------------- Krankmeldungen ---

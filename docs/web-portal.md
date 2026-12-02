@@ -168,7 +168,8 @@ Prüfung, Normalisierung und Statusübergänge liegen für beide Seiten gemeinsa
   SET-Klausel des `UPDATE`, Portal-Formular und HR-Ansicht lesen dieselbe Liste.
   Ein Feld, das dort nicht steht, ist weder beantragbar noch schreibbar — der
   Feldname aus der Datenbank landet nie ungeprüft im SQL. Beantragbar sind
-  Privatanschrift, private Erreichbarkeit, Krankenkasse und Bankverbindung.
+  Privatanschrift, private Erreichbarkeit, Krankenkasse samt
+  Krankenversicherungsnummer (mit Prüfziffer) und Bankverbindung.
   Bewusst **nicht** beantragbar: Name, Geburtsdatum, dienstliche Kontaktdaten,
   alles zur Beschäftigung (Eintritt, Vorgesetzte, Stunden, Urlaubsanspruch) und
   die Steuermerkmale.
