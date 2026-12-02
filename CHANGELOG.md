@@ -38,16 +38,21 @@ Versionsabschnitt entsteht erst mit `scripts/release.mjs` (Tag, Manifest).
   bleiben zum Herunterladen. Nachweise von Qualifikationen ebenso.
 - **Neu:** Dokumente lassen sich direkt in der Personalakte loeschen, samt
   Datei wie in der Dokumentenverwaltung; war es die aktuelle Version, gilt
-  die vorige wieder.
+  die vorige wieder. Eine Version aus der Mitte loest die Reihe nicht auf.
 - **Neu:** AU-Nachweis nach der Regel der Art (Migration
   `210_sick_note_certificate_rule`): Die Art Krankheit fragt "Nachweis ab
   dem 4. Krankheitstag" (gesetzliche Vorgabe nach Paragraf 5 EFZG, je Art
   aenderbar). Kuerzere Krankmeldungen brauchen keinen Nachweis und gelten
-  nicht als ueberfaellig; die Frist ist dieser Tag der AU-Kette. Die
-  Personalabteilung kann einen Nachweis ohne Datei als "liegt vor" (eAU)
-  oder "nicht noetig" vermerken. Krankmeldungsliste, fehlende Nachweise,
-  Dashboard und Portal folgen der Regel; bestehende Krankmeldungen werden
-  danach neu eingeordnet.
+  nicht als ueberfaellig; die Frist ist dieser Tag der AU-Kette, und faellt
+  er auf einen freien Tag der Person (Wochenende, Feiertag, Betriebsruhe),
+  der Arbeitstag danach. Die Personalabteilung kann einen Nachweis ohne
+  Datei als "liegt vor" (eAU) oder "nicht noetig" vermerken.
+  Krankmeldungsliste, fehlende Nachweise, Dashboard und Portal folgen der
+  Regel; bestehende Krankmeldungen werden danach neu eingeordnet. Jede
+  Krankmeldung behaelt die Regel ihres Anlegens (Migration
+  `211_sick_note_rule_snapshot`): Eine spaetere Aenderung der Art gilt nur
+  fuer Krankmeldungen, die noch laufen. Eine Folgebescheinigung muss zur
+  selben Person und Art gehoeren.
 - **Geaendert:** Die Titelleiste zeigt den hellen Schriftzug der Website mit
   Bogen ueber dem HR statt des Textes (gleich hoch wie bisher, in allen vier
   Themes).

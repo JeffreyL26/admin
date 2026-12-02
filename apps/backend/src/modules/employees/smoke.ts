@@ -2476,6 +2476,18 @@ check(
       afterRenewal.some((d) => d.id === quinn && d.kind === 'qualifikation' && d.label === 'Ersthelfer'),
     afterRenewal.filter((d) => d.id === quinn),
   );
+  // Ein frueher erworbener Eintrag ohne Ablauf loest einen spaeter erworbenen,
+  // der bald ablaeuft, nicht ab: Erneuert heisst spaeter erworben.
+  await call('POST', `/api/employees/${quinn}/qualifications`, { name: 'Führerschein B', acquired_on: '2010-05-01' });
+  await call('POST', `/api/employees/${quinn}/qualifications`, {
+    name: 'Führerschein B', acquired_on: '2025-05-01', valid_until: isoInDays(20),
+  });
+  const withOld = (await call('GET', '/api/dashboard')).json().personnel_deadlines as { id: number; kind: string; label?: string }[];
+  check(
+    'Dashboard: aelterer Eintrag ohne Ablauf verdeckt den neueren, der ablaeuft, nicht',
+    withOld.some((d) => d.id === quinn && d.kind === 'qualifikation' && d.label === 'Führerschein B'),
+    withOld.filter((d) => d.id === quinn),
+  );
 
   // Vorschau: Signatur nennt Name und Typ; inline=1 nur fuer sichere Typen.
   const sign = async (id: number) => (await call('POST', `/api/files/${id}/sign`)).json() as {
@@ -2529,6 +2541,27 @@ check(
     'Dokument loeschen entfernt die Datei, die Vorversion gilt wieder',
     delDoc.statusCode === 204 && !fileExists(docFile2) && fileExists(docFile1) && current.some((d) => d.id === v1.id),
     { status: delDoc.statusCode, current },
+  );
+  // Eine mittlere Version loeschen: Die Nachfolgerin loest danach die
+  // Vorversion ab, sonst gaelten zwei Fassungen nebeneinander.
+  const docFile3 = await uploadFileId('vertrag-v3.pdf', '%PDF-1.4 v3', 'application/pdf');
+  const docFile4 = await uploadFileId('vertrag-v4.pdf', '%PDF-1.4 v4', 'application/pdf');
+  const v3 = (
+    await call('POST', '/api/documents', { employee_id: quinn, file_id: docFile3, category: 'vertrag', title: 'Vertrag', supersedes_id: v1.id })
+  ).json().document;
+  const v4 = (
+    await call('POST', '/api/documents', { employee_id: quinn, file_id: docFile4, category: 'vertrag', title: 'Vertrag', supersedes_id: v3.id })
+  ).json().document;
+  const delMiddle = await call('DELETE', `/api/documents/${v3.id}`);
+  const relinked = getDb().prepare('SELECT supersedes_id FROM documents WHERE id = ?').get(v4.id) as { supersedes_id: number | null };
+  const currentAfter = (await call('GET', `/api/documents?employee_id=${quinn}`)).json().documents as { id: number }[];
+  check(
+    'Mittlere Version loeschen: Nachfolgerin loest die Vorversion ab, nur sie gilt',
+    delMiddle.statusCode === 204 &&
+      relinked.supersedes_id === v1.id &&
+      currentAfter.some((d) => d.id === v4.id) &&
+      !currentAfter.some((d) => d.id === v1.id),
+    { status: delMiddle.statusCode, relinked, currentAfter },
   );
 
   // Qualifikation loeschen raeumt den Nachweis auf; Person loeschen nimmt alles mit.

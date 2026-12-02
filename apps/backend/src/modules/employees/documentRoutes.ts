@@ -349,6 +349,19 @@ export async function documentRoutes(app: FastifyInstance): Promise<void> {
     // eigene Zeile löschen, sonst hält die Referenzprüfung die Datei für
     // weiterhin gebraucht.
     const detached = inTransaction(() => {
+      // Versionskette schließen, VOR dem Löschen: Ein Nachfolger zeigt danach
+      // auf den Vorgänger der gelöschten Version. Sonst setzte ON DELETE SET
+      // NULL seinen Verweis zurück, die ältere Version gälte wieder als
+      // aktuell (Liste, Ablauferinnerung), und eine spätere Änderung der
+      // Sichtbarkeit (setChainVisibility) erreichte sie nicht mehr.
+      const successors = (
+        getDb().prepare('SELECT id FROM documents WHERE supersedes_id = ?').all(id) as { id: number }[]
+      ).map((r) => r.id);
+      if (successors.length > 0) {
+        getDb()
+          .prepare('UPDATE documents SET supersedes_id = (SELECT supersedes_id FROM documents WHERE id = ?) WHERE supersedes_id = ?')
+          .run(id, id);
+      }
       getDb().prepare('DELETE FROM documents WHERE id = ?').run(id);
       const removed = detachUnreferencedFile(existing.file_id);
       audit(req, 'delete', 'document', id, {
@@ -357,6 +370,7 @@ export async function documentRoutes(app: FastifyInstance): Promise<void> {
         // Nachvollziehbar machen, ob der Inhalt wirklich weg ist: `false` heißt,
         // ein anderer Datensatz verweist noch auf dieselbe Datei.
         file_deleted: removed !== null,
+        ...(successors.length > 0 ? { relinked_successors: successors } : {}),
       });
       return removed;
     });

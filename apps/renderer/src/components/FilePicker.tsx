@@ -36,7 +36,15 @@ export function FilePicker({
 
   if (file) {
     return (
-      <div className="hm-filepick hm-filepick--filled">
+      <div
+        className="hm-filepick hm-filepick--filled"
+        // Steht die Auswahl in einem <label> (Field), reichte ein Klick auf
+        // Beschriftung, Namen oder Größe den Klick an das einzige Bedienelement
+        // weiter, den Knopf „Entfernen“, und die Datei wäre still weg.
+        onClick={(e) => {
+          if (!(e.target as HTMLElement).closest('button')) e.preventDefault();
+        }}
+      >
         <span className="hm-filepick__icon">
           {busy ? <Loader2 size={17} className="hm-spin" /> : <FileText size={17} />}
         </span>

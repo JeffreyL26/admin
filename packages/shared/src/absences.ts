@@ -254,18 +254,26 @@ export const SICK_NOTE_CERTIFICATE_STATE_LABELS: Record<SickNoteCertificateState
  * (sickChainSpans; ohne Kette die Meldung selbst) mindestens bis zum Tag
  * `proof_from_day` reicht. Fällig am ersten Tag, ab dem er verlangt ist,
  * frühestens am ersten Tag der Meldung selbst (eine Folgebescheinigung
- * braucht ihren Nachweis ab ihrem Beginn). Eine einzige Regel für
- * HR-Liste, fehlende Nachweise, Dashboard und Portal.
+ * braucht ihren Nachweis ab ihrem Beginn). Fällt dieser Tag auf einen Tag,
+ * an dem die Person nicht arbeitet (`isOff`: Wochenende oder freier Tag
+ * ihrer Arbeitswoche, Feiertag, Betriebsruhe), rückt die Frist auf den
+ * nächsten Arbeitstag (§ 5 Abs. 1 EFZG: „an dem darauffolgenden
+ * Arbeitstag“). Eine einzige Regel für HR-Liste, fehlende Nachweise,
+ * Dashboard und Portal.
  */
 export function sickNoteCertificateDue(
   note: { date_from: string },
   chain: { from: string; to: string },
   type: { requires_proof: number; proof_from_day: number | null },
+  isOff?: (iso: string) => boolean,
 ): { required: boolean; due: string } {
   const fromDay = Math.max(1, type.proof_from_day ?? DEFAULT_PROOF_FROM_DAY);
   const required = type.requires_proof === 1 && daysBetweenIso(chain.from, chain.to) + 1 >= fromDay;
   const firstDue = addDaysIso(chain.from, fromDay - 1);
-  return { required, due: firstDue > note.date_from ? firstDue : note.date_from };
+  let due = firstDue > note.date_from ? firstDue : note.date_from;
+  // Höchstens zehn Jahre weit: eine Arbeitswoche ganz ohne Tage hält so nicht an.
+  for (let i = 0; isOff && i < 3660 && isOff(due); i++) due = addDaysIso(due, 1);
+  return { required, due };
 }
 
 /**
@@ -453,9 +461,11 @@ export function longAbsenceText(a: LongAbsence): string {
 
 /**
  * Felder des Nachweises einer Krankmeldung, wie die API sie liefert: wirksame
- * Frist (`certificate_due_date`), Pflicht und Stand nach der Regel der Art
- * (`requires_proof`, `proof_from_day`) und der AU-Kette (`chain`, ohne Kette
- * die Meldung selbst). HR-Liste, fehlende Nachweise und Portal rechnen so.
+ * Frist (`certificate_due_date`), Pflicht und Stand nach der Regel, die die
+ * Meldung trägt (`requires_proof`, `proof_from_day`: die Regel ihrer Art beim
+ * Anlegen), der AU-Kette (`chain`, ohne Kette die Meldung selbst) und den
+ * freien Tagen der Person (`isOff`, siehe sickNoteCertificateDue). HR-Liste,
+ * fehlende Nachweise und Portal rechnen so.
  */
 export function sickNoteCertificate(
   note: {
@@ -469,8 +479,9 @@ export function sickNoteCertificate(
   },
   chain: { from: string; to: string } | undefined,
   today: string,
+  isOff?: (iso: string) => boolean,
 ): { certificate_due_date: string; certificate_required: boolean; certificate_state: SickNoteCertificateState } {
-  const rule = sickNoteCertificateDue(note, chain ?? { from: note.date_from, to: note.date_to }, note);
+  const rule = sickNoteCertificateDue(note, chain ?? { from: note.date_from, to: note.date_to }, note, isOff);
   return {
     certificate_due_date: rule.due,
     certificate_required: rule.required,

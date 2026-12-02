@@ -217,7 +217,8 @@ export async function recordRoutes(app: FastifyInstance): Promise<void> {
       equipment: getDb()
         .prepare(
           `SELECT * FROM employee_equipment WHERE employee_id = ?
-           ORDER BY returned_on IS NOT NULL, issued_on IS NULL, issued_on DESC, id DESC`,
+           ORDER BY (returned_on IS NOT NULL AND returned_on <= date('now', 'localtime')),
+                    issued_on IS NULL, issued_on DESC, id DESC`,
         )
         .all(employeeId),
     };

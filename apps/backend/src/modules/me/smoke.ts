@@ -251,11 +251,13 @@ const sick = await empPost('/api/me/sick-notes', {
 });
 const s = sick.json().sick_note;
 // Regel der Art ab Werk: Nachweis ab dem 4. Tag; drei Tage brauchen keinen.
+// Der 4. Tag (4. Juni 2026) ist Fronleichnam in der Region der Testdaten,
+// die Frist ist der Arbeitstag danach.
 check(
-  'Krankmeldung → 201, auto-genehmigt, drei Tage ohne Nachweis (Frist 4. Tag)',
+  'Krankmeldung → 201, auto-genehmigt, drei Tage ohne Nachweis (Frist nach Feiertag)',
   sick.statusCode === 201 &&
     s.request_status === 'genehmigt' &&
-    s.certificate_due_date === '2026-06-04' &&
+    s.certificate_due_date === '2026-06-05' &&
     s.certificate_required === false &&
     s.certificate_state === 'nicht_erforderlich' &&
     s.proof_from_day === 4,
