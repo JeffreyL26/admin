@@ -22,6 +22,7 @@ import {
   parseWeekdays,
   statutoryLeaveDays,
   workScheduleOf,
+  worksWeekendDay,
   type EntitlementInput,
 } from '@ohrganize/shared';
 
@@ -41,6 +42,14 @@ check('flexibel', JSON.stringify(workScheduleOf({ work_days_per_week: 3 })) === 
 check('ohne Angabe Mo bis Fr', workScheduleOf({}).weekdays?.join() === '1,2,3,4,5');
 check('Samstag als fester Arbeitstag', isScheduledDay({ daysPerWeek: 1, weekdays: [6] }, '2026-11-07'));
 check('Montag nicht bei Di bis Do', !isScheduledDay({ daysPerWeek: 3, weekdays: [2, 3, 4] }, '2026-11-02'));
+// Wochenende als Arbeitstag (AU-Frist): 19.09.2026 ist ein Samstag.
+check('Wochenende: Samstag als fester Tag', worksWeekendDay({ daysPerWeek: 5, weekdays: [2, 3, 4, 5, 6] }, '2026-09-19'));
+check('Wochenende: Sonntag kein fester Tag', !worksWeekendDay({ daysPerWeek: 5, weekdays: [2, 3, 4, 5, 6] }, '2026-09-20'));
+check('Wochenende: flexibel fuenf Tage ohne Samstag', !worksWeekendDay({ daysPerWeek: 5, weekdays: null }, '2026-09-19'));
+check('Wochenende: flexibel sechs Tage mit Samstag', worksWeekendDay({ daysPerWeek: 6, weekdays: null }, '2026-09-19'));
+check('Wochenende: flexibel sechs Tage ohne Sonntag', !worksWeekendDay({ daysPerWeek: 6, weekdays: null }, '2026-09-20'));
+check('Wochenende: flexibel sieben Tage mit Sonntag', worksWeekendDay({ daysPerWeek: 7, weekdays: null }, '2026-09-20'));
+check('Wochenende: Freitag ist keine Ausnahme', !worksWeekendDay({ daysPerWeek: 5, weekdays: [1, 2, 3, 4, 5] }, '2026-09-18'));
 check('flexibel: Woche bei drei Tagen', flexibleDays(5, 3) === 3);
 check('flexibel: zwei Wochen', flexibleDays(10, 3) === 6);
 check('flexibel: einzelner Tag zaehlt voll', flexibleDays(1, 3) === 1);

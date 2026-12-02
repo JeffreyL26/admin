@@ -2399,6 +2399,22 @@ check('Kalender-Teamfilter', calFiltered.json().employees.length === 2);
     saturday.statusCode === 201 && saturday.json().sick_note?.certificate_due_date === '2026-09-19',
     saturday.json(),
   );
+  // Die Meldung haelt die Arbeitswoche fest: Eine spaeter geaenderte Woche
+  // (jetzt Mo bis Fr) schiebt die Frist nicht auf den Montag.
+  db.prepare("UPDATE employees SET work_weekdays = '1,2,3,4,5' WHERE id = ?").run(sam);
+  const samLater = (await get('/api/absences/sick-notes')).json().sick_notes.find(
+    (n: { id: number }) => n.id === saturday.json().sick_note?.id,
+  ) as { certificate_due_date: string } | undefined;
+  check('AU-Regel: spaeter geaenderte Arbeitswoche verschiebt die Frist nicht', samLater?.certificate_due_date === '2026-09-19', samLater);
+  // Ohne feste Tage, aber sechs Tage je Woche: Der Samstag ist Arbeitstag.
+  const flex = Number(insertEmp.run('Fe', 'Flexibel', '2025-01-01', 24, 1, 1, null).lastInsertRowid);
+  db.prepare('UPDATE employees SET work_weekdays = NULL, work_days_per_week = 6 WHERE id = ?').run(flex);
+  const flexNote = await post('/api/absences/sick-notes', { employee_id: flex, date_from: '2026-09-16', date_to: '2026-09-21' });
+  check(
+    'AU-Regel: flexible Woche mit sechs Tagen, Samstag ist Arbeitstag',
+    flexNote.statusCode === 201 && flexNote.json().sick_note?.certificate_due_date === '2026-09-19',
+    flexNote.json(),
+  );
   // Ort der Meldung beim Anlegen: Ein spaeterer Standortwechsel verschiebt die
   // Frist alter Meldungen nicht (4. Juni 2026 ist Fronleichnam in BY, nicht in HH).
   const corpus = await post('/api/absences/sick-notes', { employee_id: emp, date_from: '2026-06-01', date_to: '2026-06-05' });
@@ -2420,8 +2436,8 @@ check('Kalender-Teamfilter', calFiltered.json().employees.length === 2);
   // Standort bleibt der Vermerk leer (Firmenvorgabe).
   const { absencesMigrations } = await import('../../db/migrations/200_absences.js');
   const backfill = absencesMigrations.find((m) => m.name === '213_sick_note_place_backfill');
-  const ohneStandort = Number(insertEmp.run('Udo', 'Ohnestandort', '2025-01-01', 30, null, 1, null).lastInsertRowid);
-  const udoNote = await post('/api/absences/sick-notes', { employee_id: ohneStandort, date_from: '2026-08-03', date_to: '2026-08-04' });
+  const noLocation = Number(insertEmp.run('Udo', 'Ohnestandort', '2025-01-01', 30, null, 1, null).lastInsertRowid);
+  const udoNote = await post('/api/absences/sick-notes', { employee_id: noLocation, date_from: '2026-08-03', date_to: '2026-08-04' });
   db.prepare('UPDATE sick_notes SET place_country = NULL, place_region = NULL WHERE id IN (?, ?)').run(
     corpus.json().sick_note?.id,
     udoNote.json().sick_note?.id,
@@ -2436,7 +2452,8 @@ check('Kalender-Teamfilter', calFiltered.json().employees.length === 2);
   const udoPlace = placeOf(udoNote.json().sick_note?.id);
   check(
     'AU-Regel: Migration 213 haelt den Ort des Bestands aus dem Standort fest, ohne Standort leer',
-    corpusPlace.place_country === 'DE' && corpusPlace.place_region === 'HH' &&
+    udoNote.statusCode === 201 &&
+      corpusPlace.place_country === 'DE' && corpusPlace.place_region === 'HH' &&
       udoPlace.place_country === null && udoPlace.place_region === null,
     { corpusPlace, udoPlace },
   );
