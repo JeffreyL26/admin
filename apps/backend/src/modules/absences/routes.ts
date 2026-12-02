@@ -1101,8 +1101,9 @@ export const absencesModule: FastifyPluginAsync = async (app) => {
         .prepare(
           `INSERT INTO sick_notes
            (absence_request_id, certificate_file_id, certificate_status, certificate_due_date, received_date,
-            follow_up_of_id, child_sick, rule_requires_proof, rule_proof_from_day, place_country, place_region)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            follow_up_of_id, child_sick, rule_requires_proof, rule_proof_from_day, place_country, place_region,
+            work_weekdays, work_days_per_week)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           requestId,
@@ -1114,7 +1115,8 @@ export const absencesModule: FastifyPluginAsync = async (app) => {
           body.received_date ?? null,
           followUpOfId ?? null,
           body.child_sick ? 1 : 0,
-          // Regel der Art und Ort der Person beim Anlegen (SICK_NOTE_RULE_SQL, Migration 212).
+          // Regel der Art, Ort und Arbeitswoche der Person beim Anlegen
+          // (SICK_NOTE_RULE_SQL, Migrationen 212 und 214).
           type.requires_proof,
           type.proof_from_day ?? null,
           ...sickNotePlaceOf(body.employee_id),

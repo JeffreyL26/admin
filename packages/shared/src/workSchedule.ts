@@ -77,6 +77,20 @@ export function isScheduledDay(schedule: WorkSchedule, date: string): boolean {
   return schedule.weekdays ? schedule.weekdays.includes(day) : day <= 5;
 }
 
+/**
+ * Arbeitet die Person an diesem Tag des Wochenendes (Sa, So)? Für die
+ * AU-Frist: Ein solcher Tag ist ein Arbeitstag des Betriebs. Feste Tage:
+ * wenn er dazugehört. Flexibel: der Samstag ab mehr als fünf Tagen je
+ * Woche, der Sonntag ab mehr als sechs, denn so viele Tage passen nicht in
+ * Mo bis Fr bzw. Mo bis Sa. Mo bis Fr: false (dort gibt es nichts
+ * auszunehmen).
+ */
+export function worksWeekendDay(schedule: WorkSchedule, date: string): boolean {
+  const day = isoWeekday(date);
+  if (day <= 5) return false;
+  return schedule.weekdays ? schedule.weekdays.includes(day) : schedule.daysPerWeek > day - 1;
+}
+
 const roundHalf = (n: number) => Math.round(n * 2) / 2;
 
 /**

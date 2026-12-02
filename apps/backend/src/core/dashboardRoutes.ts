@@ -106,9 +106,10 @@ export async function dashboardRoutes(app: FastifyInstance): Promise<void> {
              -- (Fuehrerschein Klasse B) verdeckt keine befristete Klasse.
              -- Fehlt einem der beiden das Erwerbsdatum, ist die Reihenfolge
              -- unbekannt (etwa ein alter Kurs, nachgetragen nach dem neuen),
-             -- dann zaehlt ein laenger gueltiger, selbst befristeter Eintrag;
-             -- ein unbefristeter ohne Datum ist eher eine andere Klasse
-             -- (Fuehrerschein B neben CE unter demselben Namen).
+             -- dann zaehlt nur ein laenger gueltiger, selbst befristeter
+             -- Eintrag: Ein unbefristeter kann dann ebenso eine andere Klasse
+             -- sein (Fuehrerschein B neben CE unter demselben Namen), und eine
+             -- uebersehene Frist wiegt schwerer als ein Hinweis zu viel.
              AND NOT EXISTS (
                SELECT 1 FROM employee_qualifications q2
                WHERE q2.employee_id = q.employee_id AND q2.id != q.id AND q2.name = q.name

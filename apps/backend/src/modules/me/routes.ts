@@ -71,6 +71,7 @@ const MY_REQUEST_SELECT = `
 const MY_SICK_SELECT = `
   SELECT s.id, s.absence_request_id, s.certificate_file_id, s.certificate_status, s.certificate_due_date,
          s.received_date, s.follow_up_of_id, s.child_sick, s.created_at, s.place_country, s.place_region,
+         s.work_weekdays, s.work_days_per_week,
          r.employee_id, r.date_from, r.date_to, r.days_counted, r.status AS request_status, r.closure_covered,
          ${SICK_NOTE_RULE_SQL}
   FROM sick_notes s
@@ -316,11 +317,12 @@ export const meModule: FastifyPluginAsync = async (app) => {
         .prepare(
           `INSERT INTO sick_notes
            (absence_request_id, certificate_due_date, child_sick, follow_up_of_id, rule_requires_proof, rule_proof_from_day,
-            place_country, place_region)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            place_country, place_region, work_weekdays, work_days_per_week)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         // Erstwert (3. Kalendertag); die wirksame Frist rechnet die API aus
-        // der Regel der Art und dem Ort beim Anlegen (withSickNoteCertificate).
+        // der Regel der Art, dem Ort und der Arbeitswoche beim Anlegen
+        // (withSickNoteCertificate).
         .run(
           requestId,
           addDaysIso(body.date_from, 2),

@@ -2502,14 +2502,16 @@ check(
   );
   // Ein unbefristeter Eintrag ohne Erwerbsdatum (Klasse B) ist keine
   // Erneuerung einer befristeten Klasse gleichen Namens (CE).
-  await call('POST', `/api/employees/${quinn}/qualifications`, { name: 'Führerschein', detail: 'B' });
-  await call('POST', `/api/employees/${quinn}/qualifications`, {
+  const classB = await call('POST', `/api/employees/${quinn}/qualifications`, { name: 'Führerschein', detail: 'B' });
+  const classCE = await call('POST', `/api/employees/${quinn}/qualifications`, {
     name: 'Führerschein', detail: 'CE', acquired_on: '2021-03-01', valid_until: isoInDays(25),
   });
   const classes = (await call('GET', '/api/dashboard')).json().personnel_deadlines as { id: number; kind: string; label?: string }[];
   check(
     'Dashboard: undatierter unbefristeter Eintrag verdeckt die ablaufende Klasse nicht',
-    classes.some((d) => d.id === quinn && d.kind === 'qualifikation' && d.label === 'Führerschein'),
+    classB.statusCode === 201 &&
+      classCE.statusCode === 201 &&
+      classes.some((d) => d.id === quinn && d.kind === 'qualifikation' && d.label === 'Führerschein'),
     classes.filter((d) => d.id === quinn),
   );
 

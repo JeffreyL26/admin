@@ -343,4 +343,23 @@ export const absencesMigrations: Migration[] = [
                       AND l.country IS NOT NULL AND l.bundesland IS NOT NULL);
     `,
   },
+  {
+    // Arbeitswoche der Person beim Anlegen der Krankmeldung: Ein Samstag oder
+    // Sonntag ihrer Woche ist ein Arbeitstag des Betriebs und haelt die Frist
+    // des Nachweises (withSickNoteCertificate); eine spaeter geaenderte Woche
+    // ordnet abgeschlossene Meldungen nicht um. Bestand: die Woche, die die
+    // Person beim Update hat (so wurde bisher gerechnet).
+    name: '214_sick_note_work_week',
+    sql: `
+      ALTER TABLE sick_notes ADD COLUMN work_weekdays TEXT;
+      ALTER TABLE sick_notes ADD COLUMN work_days_per_week REAL;
+      UPDATE sick_notes SET
+        work_weekdays = (SELECT e.work_weekdays FROM absence_requests r
+                         JOIN employees e ON e.id = r.employee_id
+                         WHERE r.id = sick_notes.absence_request_id),
+        work_days_per_week = (SELECT e.work_days_per_week FROM absence_requests r
+                              JOIN employees e ON e.id = r.employee_id
+                              WHERE r.id = sick_notes.absence_request_id);
+    `,
+  },
 ];

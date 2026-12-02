@@ -528,9 +528,9 @@ inTransaction(() => {
   req(CC, tUrlaub, '2026-07-06', '2026-07-10', 'storniert');
   req(AM1, tHochzeit, '2026-06-12', '2026-06-12', 'genehmigt', { comment: 'Eigene Hochzeit' });
 
-  // Regel der Art und Ort der Person beim Anlegen, wie die Erfassung sie
-  // festhaelt (Migrationen 211 und 212); sonst folgten abgeschlossene
-  // Demo-Meldungen jeder Aenderung der Art.
+  // Regel der Art, Ort und Arbeitswoche der Person beim Anlegen, wie die
+  // Erfassung sie festhaelt (Migrationen 211, 212 und 214); sonst folgten
+  // abgeschlossene Demo-Meldungen jeder Aenderung der Art.
   const sickSnapshot = (requestId: number) => {
     const row = db
       .prepare(
@@ -538,12 +538,14 @@ inTransaction(() => {
          FROM absence_requests r JOIN absence_types t ON t.id = r.type_id WHERE r.id = ?`,
       )
       .get(requestId) as { employee_id: number; requires_proof: number; proof_from_day: number | null };
-    const [placeCountry, placeRegion] = sickNotePlaceOf(row.employee_id);
+    const [placeCountry, placeRegion, weekdays, daysPerWeek] = sickNotePlaceOf(row.employee_id);
     return {
       rule_requires_proof: row.requires_proof,
       rule_proof_from_day: row.proof_from_day,
       place_country: placeCountry,
       place_region: placeRegion,
+      work_weekdays: weekdays,
+      work_days_per_week: daysPerWeek,
     };
   };
   // Krankheit: abgeschlossen mit AU
