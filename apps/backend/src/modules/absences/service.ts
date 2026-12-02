@@ -1876,11 +1876,13 @@ export function sickNotePlaceOf(employeeId: number): [string, string] {
  * (sickChainNotesFor, alle nicht stornierten Meldungen). Fällt die Frist
  * auf einen Tag, an dem im Betrieb nicht gearbeitet wird (Wochenende,
  * Feiertag der Region, Betriebsruhe), rückt sie auf den nächsten Arbeitstag
- * (§ 5 Abs. 1 EFZG: Arbeitstag im Betrieb, nicht der persönliche; die
- * Arbeitswoche der Person zählt deshalb nicht). Die Region ist die der
- * Meldung beim Anlegen (Migration 212), ohne sie der heutige Ort der Person
- * aus `places` oder placesOf. Eine Stelle für HR-Liste, fehlende Nachweise
- * und Portal.
+ * (§ 5 Abs. 1 EFZG: Arbeitstag im Betrieb, nicht der persönliche). Freie
+ * Wochentage einer Teilzeitkraft verschieben sie deshalb nicht; ein Samstag
+ * oder Sonntag, an dem die Person arbeitet, ist dagegen ein Arbeitstag des
+ * Betriebs (Einzelhandel, Gastronomie). Die Region ist die der Meldung beim
+ * Anlegen (Migration 212), ohne sie der heutige Ort der Person; Ort und
+ * Arbeitswoche aus `places` oder placesOf. Eine Stelle für HR-Liste,
+ * fehlende Nachweise und Portal.
  */
 export function withSickNoteCertificate<T extends SickNoteCertificateRow>(
   rows: readonly T[],
@@ -1890,8 +1892,7 @@ export function withSickNoteCertificate<T extends SickNoteCertificateRow>(
   if (rows.length === 0) return [];
   const employeeIds = [...new Set(rows.map((r) => r.employee_id))];
   const spans = chains ?? sickChainSpans(sickChainNotesFor(employeeIds));
-  // Den heutigen Ort braucht nur eine Meldung ohne festgehaltenen (vor Migration 212).
-  const where = places ?? placesOf([...new Set(rows.filter((r) => !r.place_country).map((r) => r.employee_id))]);
+  const where = places ?? placesOf(employeeIds);
   // Betriebsruhe für jede mögliche Frist: vom frühesten Beginn bis zum Tag 30
   // der spätesten Kette (proof_from_day höchstens 30), dazu Vorlauf für das
   // Verschieben über freie Tage.
@@ -1907,11 +1908,16 @@ export function withSickNoteCertificate<T extends SickNoteCertificateRow>(
   const closures = closureDates(from, addDaysIso(to, 60));
   const today = todayIso();
   return rows.map((row) => {
-    const place =
-      row.place_country
-        ? { country: row.place_country as CountryCode, region: row.place_region ?? '' }
-        : (where.get(row.employee_id) ?? regionForEmployee(row.employee_id));
-    const isOff = (d: string) => isWeekend(d) || closures.has(d) || Boolean(isHoliday(d, place.country, place.region));
+    const person = where.get(row.employee_id) ?? regionForEmployee(row.employee_id);
+    // Ort beim Anlegen (Migration 212), sonst der heutige.
+    const place = row.place_country
+      ? { country: row.place_country as CountryCode, region: row.place_region ?? '' }
+      : person;
+    const schedule = person.schedule ?? DEFAULT_WORK_SCHEDULE;
+    const isOff = (d: string) =>
+      (isWeekend(d) && !isScheduledDay(schedule, d)) ||
+      closures.has(d) ||
+      Boolean(isHoliday(d, place.country, place.region));
     return { ...row, ...sickNoteCertificate(row, spans.get(row.id), today, isOff) };
   });
 }

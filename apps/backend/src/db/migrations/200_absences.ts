@@ -318,4 +318,29 @@ export const absencesMigrations: Migration[] = [
       ALTER TABLE sick_notes ADD COLUMN place_region TEXT;
     `,
   },
+  {
+    // Bestand vor 212: Ort aus dem heutigen Standort der Person festhalten,
+    // damit auch diese Meldungen ein spaeterer Standortwechsel nicht umordnet.
+    // Ohne Standort (oder ohne Land oder Region am Standort) bleibt der
+    // Vermerk leer: Dann gilt die Firmenvorgabe, die nur in den Einstellungen
+    // steht.
+    name: '213_sick_note_place_backfill',
+    sql: `
+      UPDATE sick_notes SET
+        place_country = (SELECT l.country FROM absence_requests r
+                         JOIN employees e ON e.id = r.employee_id
+                         JOIN locations l ON l.id = e.location_id
+                         WHERE r.id = sick_notes.absence_request_id),
+        place_region = (SELECT l.bundesland FROM absence_requests r
+                        JOIN employees e ON e.id = r.employee_id
+                        JOIN locations l ON l.id = e.location_id
+                        WHERE r.id = sick_notes.absence_request_id)
+      WHERE place_country IS NULL
+        AND EXISTS (SELECT 1 FROM absence_requests r
+                    JOIN employees e ON e.id = r.employee_id
+                    JOIN locations l ON l.id = e.location_id
+                    WHERE r.id = sick_notes.absence_request_id
+                      AND l.country IS NOT NULL AND l.bundesland IS NOT NULL);
+    `,
+  },
 ];

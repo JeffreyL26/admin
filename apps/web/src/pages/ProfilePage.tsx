@@ -35,7 +35,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
       >
         {label}
       </span>
-      <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600, textAlign: 'right', minWidth: 0 }}>
+      <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600, textAlign: 'right', minWidth: 0, overflowWrap: 'anywhere' }}>
         {value ?? '-'}
       </span>
     </div>
