@@ -60,23 +60,15 @@
   align-items: center;
   justify-content: center;
 }
-/* Bildmarke plus heller Schriftzug (Assets der Website, Footer auf dunklem
-   Grund). Beide gleich hoch wie auf der Website; 22 px lassen in der 40 px
-   hohen Leiste oben und unten Luft, die Leiste wächst nicht. */
-.titlebar__brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  opacity: 0.94;
-}
-.titlebar__brand img {
+/* Heller Schriftzug mit Bogen (Asset der Website, Footer auf dunklem Grund).
+   22 px lassen in der 40 px hohen Leiste oben und unten Luft, die Leiste
+   wächst nicht. */
+.titlebar__wordmark {
   display: block;
   height: 22px;
   width: auto;
+  opacity: 0.94;
   -webkit-user-drag: none;
-}
-.titlebar__mark {
-  width: 22px;
 }
 .titlebar__spacer {
   width: 10px;

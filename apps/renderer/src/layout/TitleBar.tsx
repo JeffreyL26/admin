@@ -93,13 +93,10 @@ export function TitleBar() {
       </div>
 
       <div className="titlebar__drag">
-        {/* Bildmarke und heller Schriftzug wie im Footer der Website (dunkler
-            Grund); draggable={false}, sonst zöge ein Griff aufs Bild das Bild
-            statt das Fenster. */}
-        <span className="titlebar__brand">
-          <img className="titlebar__mark" src={logo} alt="" draggable={false} />
-          <img className="titlebar__wordmark" src={wordmark} alt="oHRganize" draggable={false} />
-        </span>
+        {/* Heller Schriftzug wie im Footer der Website (dunkler Grund);
+            draggable={false}, sonst zöge ein Griff aufs Bild das Bild statt
+            das Fenster. */}
+        <img className="titlebar__wordmark" src={wordmark} alt="oHRganize" draggable={false} />
       </div>
 
       {IS_ELECTRON && !isMac ? (
